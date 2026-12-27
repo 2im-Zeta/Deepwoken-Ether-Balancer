@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+
+# Local executables
+*.exe
+*.old.exe
+*.new.exe
+
+# Local user data
+/data_presets/
+/data_profile/
+
+# Legacy web/C# & Google Sheet helper files (kept locally only)
+/app/
+/Program.cs
+/add_350ether.js
+/ether350_batch.json
+/ether350_ops.json
