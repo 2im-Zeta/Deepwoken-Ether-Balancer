@@ -113,65 +113,75 @@ pub fn pip_value(slot: &str, rarity: &str, stat: &str) -> (f32, bool) {
     let r = rarity.trim().to_ascii_lowercase();
     let sl = slot.trim().to_ascii_lowercase();
 
-    let is_heavy = matches!(sl.as_str(), "head" | "arms" | "legs");
+    let is_head = sl == "head";
+    let is_arms = sl == "arms";
+    let is_legs = sl == "legs";
     let is_torso = sl == "torso";
+    let is_face = sl == "face";
+    let is_earrings = sl == "earrings";
     let is_ring = sl.starts_with("ring");
 
     let val: f32 = match norm_stat.as_str() {
         "Health" => {
             if is_ring {
-                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, "uncommon" => 2.0, _ => 1.0 }
-            } else if is_heavy || is_torso {
-                match r.as_str() { "legendary" => 5.0, "rare" => 4.0, "uncommon" => 3.0, _ => 2.0 }
+                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, "uncommon" => 2.0, _ => 0.0 }
+            } else if is_arms {
+                match r.as_str() { "legendary" => 5.0, "rare" => 4.0, "uncommon" => 4.0, "common" => 3.0, _ => 0.0 }
+            } else if is_head || is_legs {
+                match r.as_str() { "legendary" => 5.0, "rare" => 4.0, "uncommon" => 4.0, _ => 0.0 }
+            } else if is_torso {
+                match r.as_str() { "legendary" => 5.0, "rare" => 4.0, "uncommon" => 3.0, _ => 0.0 }
             } else {
-                // Face / Earrings
-                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, "uncommon" => 2.0, _ => 1.0 }
+                0.0
             }
         }
         "Ether" => {
             if is_ring {
-                match r.as_str() { "legendary" => 8.0, "rare" => 6.0, "uncommon" => 5.0, _ => 3.0 }
-            } else if is_torso {
-                match r.as_str() { "legendary" => 12.0, "rare" => 10.0, "uncommon" => 7.0, _ => 5.0 }
-            } else if is_heavy {
-                match r.as_str() { "legendary" => 12.0, "rare" => 8.0, "uncommon" => 6.0, _ => 4.0 }
+                match r.as_str() { "legendary" => 10.0, "rare" => 8.0, "uncommon" => 6.0, "common" => 4.0, _ => 0.0 }
+            } else if is_head || is_arms || is_legs || is_torso {
+                match r.as_str() { "legendary" => 12.0, "rare" => 10.0, "uncommon" => 8.0, _ => 0.0 }
+            } else if is_face {
+                match r.as_str() { "rare" => 8.0, "uncommon" => 6.0, "common" => 4.0, _ => 0.0 }
+            } else if is_earrings {
+                match r.as_str() { "rare" => 8.0, "common" => 4.0, _ => 0.0 }
             } else {
-                // Face / Earrings
-                match r.as_str() { "legendary" => 10.0, "rare" => 8.0, "uncommon" => 6.0, _ => 4.0 }
+                0.0
             }
         }
         "Sanity" => {
             if is_ring {
-                match r.as_str() { "legendary" => 5.0, "rare" => 3.0, "uncommon" => 2.0, _ => 1.0 }
+                match r.as_str() { "legendary" => 8.0, "rare" => 6.0, "uncommon" => 4.0, _ => 0.0 }
+            } else if is_face {
+                match r.as_str() { "rare" => 6.0, "uncommon" => 4.0, _ => 0.0 }
+            } else if is_earrings {
+                match r.as_str() { "rare" => 6.0, _ => 0.0 }
             } else {
-                match r.as_str() { "legendary" => 8.0, "rare" => 6.0, "uncommon" => 4.0, _ => 2.0 }
+                match r.as_str() { "legendary" => 8.0, "rare" => 6.0, "uncommon" => 4.0, "common" => 2.0, _ => 0.0 }
             }
         }
         "Posture" => {
             if is_ring {
-                match r.as_str() { "legendary" => 2.0, _ => 1.0 }
+                match r.as_str() { "legendary" => 2.0, "rare" => 1.0, _ => 0.0 }
             } else {
-                match r.as_str() { "legendary" => 2.0, "rare" => 1.0, _ => 1.0 }
+                0.0
             }
         }
-        "Physical Armor" | "Elemental Armor" | "Monster Armor" => {
-            if is_ring {
-                match r.as_str() { "legendary" => 2.0, _ => 1.0 }
-            } else if is_heavy {
-                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, "uncommon" => 2.0, _ => 1.0 }
+        "Physical Armor" => {
+            if is_head || is_arms {
+                match r.as_str() { "legendary" => 4.0, "rare" => 2.0, _ => 0.0 }
             } else {
-                match r.as_str() { "legendary" => 4.0, "rare" => 2.0, _ => 1.0 }
+                0.0
             }
         }
-        "Damage vs. Monsters" => {
-            if is_ring {
-                match r.as_str() { "legendary" => 3.0, "rare" => 2.0, _ => 1.0 }
+        "Elemental Armor" => {
+            if is_head || is_arms {
+                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, _ => 0.0 }
             } else {
-                match r.as_str() { "legendary" => 4.0, "rare" => 3.0, "uncommon" => 2.0, _ => 1.0 }
+                0.0
             }
         }
         "Anchor" => 1.0,
-        _ => match r.as_str() { "legendary" => 3.0, "rare" => 2.0, _ => 1.0 },
+        _ => 0.0,
     };
 
     (val, default_pct)
@@ -257,6 +267,12 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
             }
         }
 
+        // Quality stars bonus on Head / Arms / Legs (+1 HP per star, matching deepwoken.co)
+        if matches!(slot.to_ascii_lowercase().as_str(), "head" | "arms" | "legs") && stars > 0 {
+            add_stat(&mut item_stats, "Health", stars as f32, false);
+            add_stat(&mut summary.totals, "Health", stars as f32, false);
+        }
+
         // Drowned enchant bonus
         if enchant.to_ascii_lowercase().contains("drowned") {
             add_stat(&mut item_stats, "Health", 10.0, false);
@@ -281,8 +297,17 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
                 }
                 let (val, is_pct) = pip_value(slot, pr, ps);
                 let (norm_name, _) = normalize_stat_name(ps);
-                add_stat(&mut item_stats, &norm_name, val, is_pct);
-                add_stat(&mut summary.totals, &norm_name, val, is_pct);
+                if norm_name == "Anchor" {
+                    add_stat(&mut item_stats, "Health", 3.0, false);
+                    add_stat(&mut summary.totals, "Health", 3.0, false);
+                    add_stat(&mut item_stats, "Posture", 0.5, false);
+                    add_stat(&mut summary.totals, "Posture", 0.5, false);
+                    add_stat(&mut item_stats, "Knockback Resist", 10.0, true);
+                    add_stat(&mut summary.totals, "Knockback Resist", 10.0, true);
+                } else {
+                    add_stat(&mut item_stats, &norm_name, val, is_pct);
+                    add_stat(&mut summary.totals, &norm_name, val, is_pct);
+                }
 
                 let g_key = format!("{} {}", pr, norm_name);
                 let entry = pip_groups.entry(g_key).or_insert((0, 0.0, is_pct));
@@ -291,7 +316,7 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
             }
             for (k, (cnt, val, is_pct)) in pip_groups {
                 if k.ends_with("Anchor") {
-                    pips_summary.push(format!("{}x {}", cnt, k));
+                    pips_summary.push(format!("{}x {} (+3 HP, +0.5 Pos, +10% KB Res)", cnt, k));
                 } else {
                     pips_summary.push(format!(
                         "{}x {} (+{}{})",
@@ -363,6 +388,7 @@ pub fn format_stat_short(s: &StatEntry) -> String {
         "Wind Armor" => "Wind",
         "Ironsing Armor" => "Iron",
         "Stealth" => "Stealth",
+        "Knockback Resist" => "KB Res",
         other => other,
     };
     format!(
@@ -433,8 +459,9 @@ mod tests {
         let v: Value = serde_json::from_str(sample).unwrap();
         let sum = summarize_build_equipment(&v);
         assert_eq!(sum.total_ether, 59);
-        // Head 16 + Arms (10+15+8) + Legs (5+10+8) + Torso (5+4) + Rings (4+24) = 109
-        assert_eq!(sum.total_health, 109);
+        // Pips: Head 16 + Arms (10+15+8) + Legs (5+10+8) + Torso (5+4) + Rings (4+24) = 109
+        // + Quality stars on Head(3) + Arms(3) + Legs(3) = +9 => 118
+        assert_eq!(sum.total_health, 118);
         assert_eq!(sum.total_posture, 5);
         assert_eq!(sum.total_sanity, 12);
         assert_eq!(sum.total_phys, 8.0);

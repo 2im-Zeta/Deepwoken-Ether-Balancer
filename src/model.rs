@@ -186,6 +186,12 @@ pub struct BuildState {
     pub im_blue: bool,
     pub swimming: bool,
     pub overload: bool,
+    #[serde(default)]
+    pub devastating_power: bool,
+    #[serde(default)]
+    pub deficient: bool,
+    #[serde(default)]
+    pub magical_resolve: bool,
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
@@ -210,6 +216,9 @@ impl Default for BuildState {
             im_blue: false,
             swimming: false,
             overload: false,
+            devastating_power: false,
+            deficient: false,
+            magical_resolve: false,
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
@@ -218,6 +227,18 @@ impl Default for BuildState {
 }
 
 impl BuildState {
+    pub fn selected_mantra_count(&self) -> usize {
+        self.items.values().filter(|it| it.selected).count()
+    }
+
+    pub fn devastating_bonus(&self) -> i32 {
+        if self.devastating_power {
+            (self.selected_mantra_count() as i32 * 10).min(140)
+        } else {
+            0
+        }
+    }
+
     pub fn max_ether_exact(&self) -> f64 {
         if self.manual_ether {
             return self.manual_max_ether.max(100) as f64;
@@ -227,8 +248,21 @@ impl BuildState {
             + self.cha_stat as f64 * 1.5
             + self.erud as f64 * 25.0
             + self.equip_ether as f64
-            + self.equip_sanity as f64)
+            + self.equip_sanity as f64
+            + self.devastating_bonus() as f64)
             .max(100.0)
+    }
+
+    pub fn tempo_gain_pct(&self) -> i32 {
+        self.erud.max(0) * 5
+    }
+
+    pub fn magical_resolve_pct(&self) -> f64 {
+        if self.magical_resolve {
+            (self.wlp_stat.clamp(0, 100) as f64 / 100.0) * 4.2
+        } else {
+            0.0
+        }
     }
 
     pub fn max_ether(&self) -> i32 {
@@ -340,7 +374,8 @@ impl BuildState {
         } else {
             0.005 + 0.023 * tempo_ratio * (1.0 + (outfit_mult - 1.0) * 0.45)
         };
-        0.5_f64.max(max_ether * regen_pct)
+        let flaw_mult = if self.deficient { 0.8 } else { 1.0 };
+        0.5_f64.max(max_ether * regen_pct * flaw_mult)
     }
 
     pub fn auto_tune(&mut self, mantras: &[Mantra]) -> Result<i32, &'static str> {
@@ -524,6 +559,31 @@ impl BuildState {
                 })
             })
             .unwrap_or(false);
+        self.devastating_power = outfit.eq_ignore_ascii_case("Pathfinder Arch-Sorcerer")
+            || talents
+                .map(|arr| {
+                    arr.iter().any(|t| {
+                        t.as_str()
+                            .map(|s| s.to_ascii_lowercase().contains("devastating power"))
+                            .unwrap_or(false)
+                    })
+                })
+                .unwrap_or(false);
+        self.magical_resolve = talents
+            .map(|arr| {
+                arr.iter().any(|t| {
+                    t.as_str()
+                        .map(|s| s.to_ascii_lowercase().contains("magical resolve"))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
+        self.deficient = ["flaw1", "flaw2", "flaw3"].iter().any(|fk| {
+            obj.pointer(&format!("/stats/{}", fk))
+                .and_then(|v| v.as_str())
+                .map(|s| s.eq_ignore_ascii_case("Deficient"))
+                .unwrap_or(false)
+        });
 
         for m in mantras {
             let it = self.ensure_item(m);
@@ -788,5 +848,24 @@ mod tests {
         assert!((s.max_ether_exact() - 314.5).abs() < 1e-6);
         assert_eq!(s.max_ether(), 315);
         assert_eq!(s.max_tempo(), 148);
+        assert_eq!(s.tempo_gain_pct(), 15);
+    }
+
+    #[test]
+    fn head_arms_legs_ether_and_stars_match_deepwoken_co() {
+        let sample = r#"{
+            "equipment": {
+                "Head": { "name": "Necrotic Cowl", "qualityStars": 3, "pips": [{"rarity":"Rare","stat":"Ether"}] },
+                "Rings": [
+                    { "name": "Moon Ring", "qualityStars": 2, "pips": [{"rarity":"Rare","stat":"Ether"}, {"rarity":"Legendary","stat":"Ether"}] }
+                ]
+            }
+        }"#;
+        let v: serde_json::Value = serde_json::from_str(sample).unwrap();
+        let sum = crate::equipment::summarize_build_equipment(&v);
+        // Head Rare Ether (+10) + Ring Rare Ether (+8) + Ring Leg Ether (+10) = 28
+        assert_eq!(sum.total_ether, 28);
+        // Head qualityStars = +3 HP
+        assert_eq!(sum.total_health, 3);
     }
 }

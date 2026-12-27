@@ -706,12 +706,13 @@ impl BalancerApp {
                                 format!("{} E", max_ether)
                             };
                             let breakdown = format!(
-                                "Chi tiết Ether (khớp deepwoken.co):\n• Base: +120\n• INT ({} × 2): +{}\n• CHA ({} × 1.5): +{:.1}\n• Erudition ({} × 25): +{}\n• Equip Ether: +{}\n• Sanity pips ({} × 1): +{}\n→ Tổng: {:.1} E",
+                                "Chi tiết Ether (khớp deepwoken.co):\n• Base: +120\n• INT ({} × 2): +{}\n• CHA ({} × 1.5): +{:.1}\n• Erudition ({} × 25): +{}\n• Equip Ether: +{}\n• Sanity pips ({} × 1): +{}\n• Devastating Power: +{}\n→ Tổng: {:.1} E",
                                 self.state.int_stat, self.state.int_stat * 2,
                                 self.state.cha_stat, self.state.cha_stat as f64 * 1.5,
                                 self.state.erud, self.state.erud * 25,
                                 self.state.equip_ether,
                                 self.state.equip_sanity, self.state.equip_sanity,
+                                self.state.devastating_bonus(),
                                 me_exact
                             );
                             ui.label(rt_bold(me_txt, 16.0, ACCENT_CYAN)).on_hover_text(breakdown);
@@ -750,6 +751,24 @@ impl BalancerApp {
                 &mut self.state.overload,
                 "Neural Overload (Cap 4)",
                 "Cho phép tối đa 4 viên cùng loại modifier thay vì 3",
+            );
+            toggle_chip(
+                ui,
+                &mut self.state.devastating_power,
+                "Devastating Power (+10 E/chiêu)",
+                "Pathfinder Arch-Sorcerer: +10 Max Ether mỗi Mantra đang chọn (tối đa +140 E)",
+            );
+            toggle_chip(
+                ui,
+                &mut self.state.magical_resolve,
+                "Magical Resolve",
+                "Khi bị đánh tăng hồi Ether theo Willpower (tối đa ~4.2% Max Ether ở 100 WLP)",
+            );
+            toggle_chip(
+                ui,
+                &mut self.state.deficient,
+                "Deficient (-20% regen)",
+                "Flaw Deficient: làm chậm tốc độ hồi Ether",
             );
         });
     }
@@ -1501,6 +1520,23 @@ impl BalancerApp {
                             };
                             ui.label(rt_bold(format!("Hồi đủ Combo: ~{}s", secs), 11.5, TEXT_MAIN));
                         });
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("Tempo Gain: +{}% ({} Erud)", self.state.tempo_gain_pct(), self.state.erud))
+                                .size(10.5)
+                                .color(ACCENT_GREEN),
+                        );
+                        if self.state.magical_resolve {
+                            let mr_pct = self.state.magical_resolve_pct();
+                            let mr_e = self.state.max_ether_exact() * mr_pct / 100.0;
+                            ui.label(RichText::new("•").size(10.5).color(TEXT_DIM));
+                            ui.label(
+                                RichText::new(format!("Magical Resolve: +{:.1}% (~{:.1} E khi bị đánh)", mr_pct, mr_e))
+                                    .size(10.5)
+                                    .color(ACCENT_CYAN),
+                            );
+                        }
                     });
                     if self.state.tempo <= 0 {
                         ui.add_space(6.0);
