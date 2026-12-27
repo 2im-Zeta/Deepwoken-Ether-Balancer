@@ -34,7 +34,7 @@ pub enum UpdateEvent {
     Available(ReleaseInfo),
     CheckError(String),
     Progress(u64, Option<u64>),
-    ReadyToRestart(String),
+    ReadyToRestart,
     InstallError(String),
 }
 
@@ -218,8 +218,8 @@ pub fn spawn_install_thread(info: ReleaseInfo) -> Receiver<UpdateEvent> {
             let _ = tx.send(UpdateEvent::Progress(done, total));
         });
         match res {
-            Ok(ver) => {
-                let _ = tx.send(UpdateEvent::ReadyToRestart(ver));
+            Ok(_) => {
+                let _ = tx.send(UpdateEvent::ReadyToRestart);
             }
             Err(e) => {
                 let _ = tx.send(UpdateEvent::InstallError(e));
