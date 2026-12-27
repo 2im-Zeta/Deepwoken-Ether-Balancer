@@ -192,6 +192,8 @@ pub struct BuildState {
     pub deficient: bool,
     #[serde(default)]
     pub magical_resolve: bool,
+    #[serde(default)]
+    pub keen_recovery: bool,
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
@@ -219,6 +221,7 @@ impl Default for BuildState {
             devastating_power: false,
             deficient: false,
             magical_resolve: false,
+            keen_recovery: false,
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
@@ -262,6 +265,19 @@ impl BuildState {
             (self.wlp_stat.clamp(0, 100) as f64 / 100.0) * 4.2
         } else {
             0.0
+        }
+    }
+
+    /// Net Ether consumed per feinted mantra cast.
+    /// Deepwoken wastes 100% Ether on feint; Keen Recovery refunds 100% on landed M1 (200% at INT >= 55).
+    pub fn feint_net_cost(&self, single_cast_cost: i32, count: u32, land_m1: bool) -> i32 {
+        let burned = single_cast_cost * count as i32;
+        if !land_m1 || !self.keen_recovery {
+            burned
+        } else if self.int_stat >= 55 {
+            -burned
+        } else {
+            0
         }
     }
 
@@ -578,6 +594,15 @@ impl BuildState {
                 })
             })
             .unwrap_or(false);
+        self.keen_recovery = talents
+            .map(|arr| {
+                arr.iter().any(|t| {
+                    t.as_str()
+                        .map(|s| s.to_ascii_lowercase().contains("keen recovery"))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
         self.deficient = ["flaw1", "flaw2", "flaw3"].iter().any(|fk| {
             obj.pointer(&format!("/stats/{}", fk))
                 .and_then(|v| v.as_str())
@@ -867,5 +892,23 @@ mod tests {
         assert_eq!(sum.total_ether, 28);
         // Head qualityStars = +3 HP
         assert_eq!(sum.total_health, 3);
+    }
+
+    #[test]
+    fn feint_cost_and_keen_recovery_match_wiki() {
+        let mut s = BuildState::default();
+        // Default: feinting burns 100% Ether (no refund)
+        assert_eq!(s.feint_net_cost(80, 1, false), 80);
+        assert_eq!(s.feint_net_cost(80, 2, true), 160);
+
+        // With Keen Recovery, INT < 55: landed M1 refunds 100% -> 0 net cost
+        s.keen_recovery = true;
+        s.int_stat = 30;
+        assert_eq!(s.feint_net_cost(80, 1, true), 0);
+        assert_eq!(s.feint_net_cost(80, 1, false), 80);
+
+        // With Keen Recovery, INT >= 55: landed M1 refunds 200% -> -cost net gain
+        s.int_stat = 55;
+        assert_eq!(s.feint_net_cost(80, 1, true), -80);
     }
 }

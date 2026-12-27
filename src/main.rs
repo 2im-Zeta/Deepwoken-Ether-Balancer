@@ -208,6 +208,12 @@ struct BalancerApp {
     url_error: Option<String>,
     url_rx: Option<Receiver<Result<String, String>>>,
     show_equip_modal: bool,
+
+    feint_mantra_id: String,
+    feint_followup_mode: u8, // 0 = same (A -> A), 1 = other (A -> B), 2 = full combo
+    feint_followup_id: String,
+    feint_count: u32,
+    feint_land_m1: bool,
 }
 
 impl BalancerApp {
@@ -251,6 +257,11 @@ impl BalancerApp {
             url_error: None,
             url_rx: None,
             show_equip_modal: false,
+            feint_mantra_id: String::new(),
+            feint_followup_mode: 0,
+            feint_followup_id: String::new(),
+            feint_count: 1,
+            feint_land_m1: false,
         }
     }
 
@@ -769,6 +780,12 @@ impl BalancerApp {
                 &mut self.state.deficient,
                 "Deficient (-20% regen)",
                 "Flaw Deficient: làm chậm tốc độ hồi Ether",
+            );
+            toggle_chip(
+                ui,
+                &mut self.state.keen_recovery,
+                "Keen Recovery (Feint M1)",
+                "M1 trúng sau khi feint mantra hoàn 100% Ether (≥55 INT hoàn 200%)",
             );
         });
     }
@@ -1554,6 +1571,230 @@ impl BalancerApp {
                             });
                     }
                 });
+
+                // 2b) Feint -> Re-cast / Chain Simulator
+                let mut feint_switch_blue: Option<(String, String)> = None;
+                card_frame(BG_CARD, BORDER).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        card_header_with_icon(ui, IconKind::Bolt, ACCENT_CYAN, "Mô phỏng Feint -> Cast");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new("Feint = tốn 100% E").size(10.0).color(TEXT_DIM));
+                        });
+                    });
+                    ui.add_space(4.0);
+
+                    if selected.is_empty() {
+                        ui.label(
+                            RichText::new("Chọn ít nhất 1 Mantra bên trái để tính Ether khi feint rồi dùng lại / nối chiêu.")
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                    } else {
+                        // Default A = heaviest selected mantra
+                        if !selected.iter().any(|m| m.id == self.feint_mantra_id) {
+                            if let Some((heaviest, _, _)) = costs.iter().max_by_key(|(_, _, c)| c.final_cost) {
+                                self.feint_mantra_id = heaviest.id.clone();
+                            }
+                        }
+                        if !selected.iter().any(|m| m.id == self.feint_followup_id) {
+                            if let Some(other) = selected.iter().find(|m| m.id != self.feint_mantra_id) {
+                                self.feint_followup_id = other.id.clone();
+                            } else {
+                                self.feint_followup_id = self.feint_mantra_id.clone();
+                            }
+                        }
+
+                        let a_m = selected.iter().find(|m| m.id == self.feint_mantra_id).unwrap();
+                        let a_it = self.state.get_item(a_m);
+                        let a_c = self.state.calc_cost(&a_it);
+
+                        // Row 1: Mantra A + Feint count
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Feint:").size(11.0).color(TEXT_MUTED));
+                            ComboBox::from_id_salt("feint_mantra_a")
+                                .width((ui.available_width() - 106.0).max(110.0))
+                                .selected_text(format!("{} ({}E)", a_m.name, a_c.final_cost))
+                                .show_ui(ui, |ui| {
+                                    for (m, _, c) in &costs {
+                                        ui.selectable_value(
+                                            &mut self.feint_mantra_id,
+                                            m.id.clone(),
+                                            format!("{} ({} E)", m.name, c.final_cost),
+                                        );
+                                    }
+                                });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.small_button("+").clicked() && self.feint_count < 3 {
+                                    self.feint_count += 1;
+                                }
+                                ui.label(rt_bold(format!("{}x", self.feint_count), 11.5, ACCENT_AMBER));
+                                if ui.small_button("-").clicked() && self.feint_count > 1 {
+                                    self.feint_count -= 1;
+                                }
+                            });
+                        });
+
+                        // Row 2: Follow-up target
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Rồi dùng:").size(11.0).color(TEXT_MUTED));
+                            let mode_lbl = match self.feint_followup_mode {
+                                0 => "Lại chính chiêu đó (A→A)",
+                                1 => "Chiêu khác (A→B)",
+                                _ => "Cả vòng Combo chính",
+                            };
+                            ComboBox::from_id_salt("feint_mode")
+                                .width((ui.available_width() - 8.0).max(140.0))
+                                .selected_text(mode_lbl)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.feint_followup_mode, 0, "Lại chính chiêu đó (A→A)");
+                                    ui.selectable_value(&mut self.feint_followup_mode, 1, "Chiêu khác (A→B)");
+                                    ui.selectable_value(&mut self.feint_followup_mode, 2, "Cả vòng Combo chính");
+                                });
+                        });
+
+                        let (b_label, b_cost) = if self.feint_followup_mode == 1 {
+                            let b_m = selected.iter().find(|m| m.id == self.feint_followup_id).unwrap();
+                            let b_c = self.state.calc_cost(&self.state.get_item(b_m)).final_cost;
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Chiêu B:").size(11.0).color(TEXT_MUTED));
+                                ComboBox::from_id_salt("feint_mantra_b")
+                                    .width((ui.available_width() - 8.0).max(130.0))
+                                    .selected_text(format!("{} ({}E)", b_m.name, b_c))
+                                    .show_ui(ui, |ui| {
+                                        for (m, _, c) in &costs {
+                                            ui.selectable_value(
+                                                &mut self.feint_followup_id,
+                                                m.id.clone(),
+                                                format!("{} ({} E)", m.name, c.final_cost),
+                                            );
+                                        }
+                                    });
+                            });
+                            (b_m.name.clone(), b_c)
+                        } else if self.feint_followup_mode == 2 {
+                            ("Combo chính".to_string(), combo_cost)
+                        } else {
+                            (a_m.name.clone(), a_c.final_cost)
+                        };
+
+                        // Keen Recovery M1 toggle
+                        ui.horizontal_wrapped(|ui| {
+                            ui.checkbox(
+                                &mut self.feint_land_m1,
+                                RichText::new("M1 trúng sau feint").size(10.5).color(TEXT_MUTED),
+                            );
+                            if self.state.keen_recovery {
+                                let pct_ref = if self.state.int_stat >= 55 { "hoàn 200%" } else { "hoàn 100%" };
+                                ui.label(RichText::new(format!("(Keen Recovery: {})", pct_ref)).size(10.0).color(ACCENT_GREEN));
+                            } else {
+                                ui.label(RichText::new("(cần Keen Recovery)").size(10.0).color(TEXT_DIM));
+                            }
+                        });
+
+                        let feint_net = self.state.feint_net_cost(a_c.final_cost, self.feint_count, self.feint_land_m1);
+                        let raw_feint = a_c.final_cost * self.feint_count as i32;
+                        let total_net = feint_net + b_cost;
+                        let left_after = max_ether - total_net;
+                        let pct_bar = if max_ether > 0 {
+                            ((total_net.max(0) as f64 / max_ether as f64) * 100.0).round() as i32
+                        } else {
+                            0
+                        };
+
+                        let (res_fg, res_bg, res_tag) = if total_net > max_ether {
+                            (ACCENT_ROSE, BG_ROSE, "Không đủ Ether — tạch chiêu!")
+                        } else if left_after < reserve {
+                            (ACCENT_AMBER, BG_AMBER, "Đủ nhưng cạn dự phòng chạy!")
+                        } else {
+                            (ACCENT_GREEN, BG_GREEN, "Ổn định, vẫn đủ dự phòng")
+                        };
+
+                        // 2-segment painted bar (amber = feint burn, cyan/rose = follow-up)
+                        let bw = ui.available_width();
+                        let (br, _) = ui.allocate_exact_size(Vec2::new(bw, 12.0), Sense::hover());
+                        let p = ui.painter();
+                        p.rect_filled(br, Rounding::same(6.0), Color32::from_rgb(20, 30, 48));
+                        let f_frac = (feint_net.max(0) as f32 / max_ether.max(1) as f32).clamp(0.0, 1.0);
+                        let b_frac = (b_cost.max(0) as f32 / max_ether.max(1) as f32).clamp(0.0, 1.0 - f_frac);
+                        if f_frac > 0.0 {
+                            p.rect_filled(
+                                Rect::from_min_size(br.min, Vec2::new(br.width() * f_frac, br.height())),
+                                Rounding::same(6.0),
+                                ACCENT_AMBER,
+                            );
+                        }
+                        if b_frac > 0.0 {
+                            p.rect_filled(
+                                Rect::from_min_size(
+                                    Pos2::new(br.left() + br.width() * f_frac, br.top()),
+                                    Vec2::new(br.width() * b_frac, br.height()),
+                                ),
+                                Rounding::same(6.0),
+                                res_fg,
+                            );
+                        }
+
+                        ui.add_space(4.0);
+                        Frame::none()
+                            .fill(res_bg.linear_multiply(0.75))
+                            .stroke(Stroke::new(1.0_f32, res_fg.linear_multiply(0.55)))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(8.0, 6.0))
+                            .show(ui, |ui| {
+                                let formula_line = if feint_net < 0 {
+                                    format!(
+                                        "Feint lãi +{} E (hoàn 200%) + {} ({} E) = ròng {} E",
+                                        -feint_net, b_label, b_cost, total_net
+                                    )
+                                } else if feint_net == 0 {
+                                    format!(
+                                        "Feint 0 E (đã hoàn 100%, lúc feint vẫn cần {} E) + {} ({} E) = {} E",
+                                        a_c.final_cost, b_label, b_cost, total_net
+                                    )
+                                } else {
+                                    format!(
+                                        "{}x Feint ({} E) + {} ({} E) = {} E ({}%)",
+                                        self.feint_count, raw_feint, b_label, b_cost, total_net, pct_bar
+                                    )
+                                };
+                                ui.label(rt_bold(formula_line, 11.0, TEXT_MAIN));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}  •  Còn lại: {} E (dự phòng {} E)",
+                                        res_tag, left_after, reserve
+                                    ))
+                                    .size(10.5)
+                                    .color(res_fg),
+                                );
+                                if total_net > combo_budget && a_it.gem != "Blue" && a_it.gem != "Warped Blue" {
+                                    let mult = if self.state.im_blue { 0.55 } else { 0.75 };
+                                    let new_a = (a_c.raw_cost as f64 * mult).round() as i32;
+                                    let new_f = self.state.feint_net_cost(new_a, self.feint_count, self.feint_land_m1);
+                                    let new_b = if self.feint_followup_mode == 0 { new_a } else { b_cost };
+                                    let new_tot = new_f + new_b;
+                                    if new_tot < total_net {
+                                        ui.add_space(3.0);
+                                        if ui
+                                            .small_button(rt_bold(
+                                                format!("Gắn Blue cho {} (còn {} E)", a_m.name, new_tot),
+                                                10.5,
+                                                ACCENT_CYAN,
+                                            ))
+                                            .clicked()
+                                        {
+                                            feint_switch_blue = Some((a_m.id.clone(), a_m.name.clone()));
+                                        }
+                                    }
+                                }
+                            });
+                    }
+                });
+                if let Some((mid, mname)) = feint_switch_blue {
+                    if let Some(it) = self.state.items.get_mut(&mid) {
+                        it.gem = "Blue".to_string();
+                        self.show_toast(format!("Đã gắn Blue Gem cho {} để tối ưu Feint!", mname));
+                    }
+                }
 
                 // 3) Smart Tips
                 let mut tips: Vec<SmartTip> = Vec::new();
