@@ -13,7 +13,7 @@ use eframe::egui::{
     Shape, Slider, Stroke, TextEdit, Vec2, Window,
 };
 use model::{
-    gem_def, load_mantras, load_presets, modifier_tier, save_presets, short_mod_name,
+    gem_def, load_mantras, load_presets_checked, modifier_tier, save_presets, short_mod_name,
     verify_mantras, BuildState, CostLevel, ItemState, Mantra, PresetEntry, ViewMode, GEMS,
     MODIFIERS, OUTFIT_OPTIONS, SPARKS,
 };
@@ -199,6 +199,7 @@ struct BalancerApp {
     mod_modal: Option<ModModalState>,
     show_presets: bool,
     presets: Vec<PresetEntry>,
+    presets_warning: Option<String>,
     preset_name_input: String,
     show_reset_confirm: bool,
 
@@ -244,7 +245,8 @@ impl BalancerApp {
                 categories.push(m.category.clone());
             }
         }
-        let presets = load_presets();
+        let (presets, presets_warning) = load_presets_checked();
+        let startup_toast = presets_warning.clone().map(|m| (m, Instant::now()));
         let update_rx = Some(updater::spawn_check_thread());
 
         Self {
@@ -259,9 +261,10 @@ impl BalancerApp {
             mod_modal: None,
             show_presets: false,
             presets,
+            presets_warning,
             preset_name_input: String::new(),
             show_reset_confirm: false,
-            toast: None,
+            toast: startup_toast,
             last_mats_clipboard: String::new(),
             update_state: UpdateUiState::Checking,
             update_rx,
@@ -619,7 +622,11 @@ impl BalancerApp {
                     )
                     .clicked()
                 {
-                    self.presets = load_presets();
+                    let (list, warn) = load_presets_checked();
+                    self.presets = list;
+                    if warn.is_some() {
+                        self.presets_warning = warn;
+                    }
                     self.preset_name_input = self.state.build_name.clone();
                     self.show_presets = true;
                 }
@@ -632,11 +639,34 @@ impl BalancerApp {
                     .min_size(Vec2::new(0.0, 28.0));
                 if ui
                     .add(auto_btn)
-                    .on_hover_text("Tự động tối ưu Mod & Gem theo đúng Max Ether của build này")
+                    .on_hover_text("Tối ưu Mod & Gem theo Max Ether (giữ Warped Blue khi bơi & ưu tiên Bloodless hồi HP cao)")
                     .clicked()
                 {
                     match self.state.auto_tune(&self.mantras) {
-                        Ok(me) => self.show_toast(format!("Đã Auto-Tune cho build {} Ether!", me)),
+                        Ok(rep) => {
+                            let delta = format!(
+                                "đổi {} gem, cắt {} mod",
+                                rep.gems_changed, rep.mods_trimmed
+                            );
+                            if rep.reached_target {
+                                if rep.protected_bloodless > 0 {
+                                    self.show_toast(format!(
+                                        "Đã Auto-Tune đạt mục tiêu! ({} / {} E • {} • giữ {} Bloodless)",
+                                        rep.combo_cost, rep.combo_budget, delta, rep.protected_bloodless
+                                    ));
+                                } else {
+                                    self.show_toast(format!(
+                                        "Đã Auto-Tune đạt mục tiêu! (Combo {} / {} E • {})",
+                                        rep.combo_cost, rep.combo_budget, delta
+                                    ));
+                                }
+                            } else {
+                                self.show_toast(format!(
+                                    "Chưa đạt mục tiêu: Combo {} / {} E, {}/{} chiêu nặng ({} — đã hết mod/gem để hạ).",
+                                    rep.combo_cost, rep.combo_budget, rep.heavy_count, rep.heavy_limit, delta
+                                ));
+                            }
+                        }
                         Err(msg) => self.show_toast(msg),
                     }
                 }
@@ -796,12 +826,44 @@ impl BalancerApp {
                 "Đang bơi (Warped -50%)",
                 "Khi đang bơi, Warped Blue Gem giảm 50% tổng Ether",
             );
+            let prev_overload = self.state.overload;
             toggle_chip(
                 ui,
                 &mut self.state.overload,
                 "Neural Overload (Cap 4)",
                 "Cho phép tối đa 4 viên cùng loại modifier thay vì 3",
             );
+            let over_caps = self.state.over_cap_modifiers(&self.mantras);
+            if prev_overload && !self.state.overload && !over_caps.is_empty() {
+                self.show_toast(format!(
+                    "Có {} chiêu đang gắn 4 viên cùng loại — bấm \"Cắt về 3\" để hạ về giới hạn!",
+                    over_caps.len()
+                ));
+            }
+            if !over_caps.is_empty() {
+                let clamp_btn = egui::Button::new(rt_bold(
+                    format!("{} vượt cap • Cắt về 3", over_caps.len()),
+                    10.5,
+                    ACCENT_ROSE,
+                ))
+                .fill(BG_ROSE)
+                .stroke(Stroke::new(1.0_f32, ACCENT_ROSE.linear_multiply(0.75)))
+                .rounding(Rounding::same(14.0))
+                .min_size(Vec2::new(0.0, 24.0));
+                let names: String = over_caps
+                    .iter()
+                    .map(|(_, n, c)| format!("• {} ({} viên)", n, c))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if ui
+                    .add(clamp_btn)
+                    .on_hover_text(format!("Vượt cap modifier:\n{}", names))
+                    .clicked()
+                {
+                    let trimmed = self.state.clamp_modifiers_to_cap();
+                    self.show_toast(format!("Đã cắt {} viên modifier vượt giới hạn về 3!", trimmed));
+                }
+            }
             toggle_chip(
                 ui,
                 &mut self.state.devastating_power,
@@ -1248,7 +1310,7 @@ impl BalancerApp {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         let (gr, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
                                         paint_icon(ui.painter(), gr, IconKind::Diamond, rgb(gd.color));
-                                        ComboBox::from_id_salt(("gem", &m.id))
+                                        let gem_resp = ComboBox::from_id_salt(("gem", &m.id))
                                             .width(104.0)
                                             .selected_text(rt_bold(
                                                 if it.gem == "None" {
@@ -1278,6 +1340,24 @@ impl BalancerApp {
                                                     }
                                                 }
                                             });
+                                        if let Some(be) = self.state.bloodless_estimate(&m, &it) {
+                                            let tip = if be.no_on_hit_wiki {
+                                                "Wiki: Chiêu này KHÔNG proc Deep Gem on-hit (nên dùng Blue Gem)".to_string()
+                                            } else if !be.can_proc {
+                                                "Chiêu hỗ trợ/di chuyển — nên ưu tiên Blue Gem".to_string()
+                                            } else {
+                                                format!(
+                                                    "Bloodless ước tính (Lv.5, 80 stat{}): ~{:.1}/{:.0} HP (-20% dmg)\nBlue tiết kiệm: {} E → {:.2} HP/E{}",
+                                                    if self.state.bloodless_gank { ", Gank 2+" } else { "" },
+                                                    be.heal_hp,
+                                                    be.heal_cap,
+                                                    be.blue_save,
+                                                    be.hp_per_ether,
+                                                    if be.multi { "\n(Multi-hit/AoE: thực tế dễ chạm cap hơn)" } else { "" }
+                                                )
+                                            };
+                                            gem_resp.response.on_hover_text(tip);
+                                        }
                                     },
                                 );
 
@@ -1874,6 +1954,103 @@ impl BalancerApp {
                     }
                 }
 
+                // 2.8) Bloodless vs Blue Analyzer Card
+                card_frame(BG_CARD, BORDER).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        card_header_with_icon(ui, IconKind::Diamond, ACCENT_ROSE, "Phân tích Bloodless vs Blue");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("Cap {:.0} HP • -20% dmg", self.state.bloodless_cap()))
+                                    .size(10.0)
+                                    .color(TEXT_DIM),
+                            );
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        ui.checkbox(
+                            &mut self.state.bloodless_brain,
+                            RichText::new("Brain (+5 cap)").size(10.5).color(TEXT_MUTED),
+                        );
+                        ui.checkbox(
+                            &mut self.state.bloodless_nlk,
+                            RichText::new("No-Life King").size(10.5).color(TEXT_MUTED),
+                        );
+                        ui.checkbox(
+                            &mut self.state.bloodless_gank,
+                            RichText::new("Gank (2+ mục tiêu)").size(10.5).color(TEXT_MUTED),
+                        );
+                    });
+
+                    let mut rows: Vec<(&Mantra, &ItemState, model::BloodlessEstimate)> = costs
+                        .iter()
+                        .filter_map(|(m, it, _)| {
+                            let est = self.state.bloodless_estimate(m, it)?;
+                            if est.can_proc || it.gem == "Bloodless" {
+                                Some((*m, it, est))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    rows.sort_by(|a, b| {
+                        b.2.hp_per_ether
+                            .partial_cmp(&a.2.hp_per_ether)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+
+                    if rows.is_empty() {
+                        ui.label(
+                            RichText::new("Chọn Mantra combat để so sánh HP hồi (Bloodless) và Ether tiết kiệm (Blue).")
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                    } else {
+                        ui.add_space(4.0);
+                        for (m, it, est) in rows.into_iter().take(6) {
+                            let (badge_txt, badge_fg) = if est.no_on_hit_wiki {
+                                ("Ko proc!", ACCENT_ROSE)
+                            } else if !est.can_proc {
+                                ("Blue", ACCENT_CYAN)
+                            } else if est.high_value {
+                                ("Bloodless", ACCENT_GREEN)
+                            } else if est.heal_hp >= 12.0 && est.hp_per_ether >= 0.55 {
+                                ("Cân nhắc", ACCENT_AMBER)
+                            } else {
+                                ("Blue/Khác", TEXT_MUTED)
+                            };
+                            ui.horizontal(|ui| {
+                                let name_col = if it.gem == "Bloodless" { ACCENT_ROSE } else { TEXT_MAIN };
+                                ui.add_sized(
+                                    [122.0, 16.0],
+                                    egui::Label::new(rt_bold(&m.name, 10.5, name_col)).truncate(),
+                                );
+                                if est.no_on_hit_wiki || !est.can_proc {
+                                    ui.label(RichText::new("—").size(10.0).color(TEXT_DIM));
+                                } else {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{:.1}HP / -{}E ({:.2})",
+                                            est.heal_hp, est.blue_save, est.hp_per_ether
+                                        ))
+                                        .size(10.0)
+                                        .color(TEXT_MUTED),
+                                    );
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(rt_bold(badge_txt, 10.0, badge_fg));
+                                });
+                            });
+                        }
+                        ui.label(
+                            RichText::new("Ước tính Lv.5, 80 stat (chưa Songchant). Auto-Tune giữ Bloodless nếu ≥12 HP & ≥0.75 HP/E.")
+                                .size(9.5)
+                                .color(TEXT_DIM),
+                        );
+                    }
+                });
+
                 // 3) Smart Tips
                 let mut tips: Vec<SmartTip> = Vec::new();
                 if !combat_selected.is_empty() {
@@ -1895,7 +2072,14 @@ impl BalancerApp {
                     let mut expensive_no_blue: Vec<(&Mantra, &ItemState, &model::CostResult)> = costs
                         .iter()
                         .filter(|(m, it, c)| {
-                            it.gem != "Blue"
+                            let protected_bl = it.gem == "Bloodless"
+                                && self
+                                    .state
+                                    .bloodless_estimate(m, it)
+                                    .map(|e| e.high_value)
+                                    .unwrap_or(false);
+                            !protected_bl
+                                && it.gem != "Blue"
                                 && it.gem != "Warped Blue"
                                 && (c.final_cost > th_heavy
                                     || matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility"))
@@ -2433,6 +2617,17 @@ impl BalancerApp {
                 });
 
                 ui.add_space(6.0);
+                if let Some(w) = &self.presets_warning {
+                    Frame::none()
+                        .fill(BG_ROSE)
+                        .stroke(Stroke::new(1.0_f32, ACCENT_ROSE))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(Margin::symmetric(8.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(w).size(10.5).color(ACCENT_ROSE));
+                        });
+                    ui.add_space(6.0);
+                }
                 ui.label(
                     RichText::new(format!("Lưu tại: {}", model::resolve_presets_path().display()))
                         .size(10.0)

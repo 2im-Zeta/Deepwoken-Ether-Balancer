@@ -1,0 +1,932 @@
+{
+    "frostdraw::ice_spikes":  {
+                                  "l5":  25,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "frostdraw::ice_beam":  {
+                                "l5":  32.8,
+                                "scale":  2.75,
+                                "multi":  false,
+                                "noOnHit":  false
+                            },
+    "frostdraw::frozen_servants":  {
+                                       "l5":  28,
+                                       "scale":  2.75,
+                                       "multi":  true,
+                                       "noOnHit":  false
+                                   },
+    "frostdraw::ice_daggers":  {
+                                   "l5":  27,
+                                   "scale":  2.75,
+                                   "multi":  true,
+                                   "noOnHit":  false
+                               },
+    "frostdraw::ice_blade":  {
+                                 "l5":  63.5,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::ice_eruption":  {
+                                    "l5":  25,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "frostdraw::ice_forge":  {
+                                 "l5":  46,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::ice_smash":  {
+                                 "l5":  47,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::ice_lance":  {
+                                 "l5":  45,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::rising_frost":  {
+                                    "l5":  58.1,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "frostdraw::ice_flock":  {
+                                 "l5":  105.6,
+                                 "scale":  2.75,
+                                 "multi":  true,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::ice_carve":  {
+                                 "l5":  63,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::frost_grab":  {
+                                  "l5":  21.6,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "frostdraw::crystal_knee":  {
+                                    "l5":  47,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "frostdraw::crystal_impale":  {
+                                      "l5":  43.3,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "frostdraw::ice_lasers":  {
+                                  "l5":  20,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "frostdraw::ice_cubes":  {
+                                 "l5":  48,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "frostdraw::ice_fissure":  {
+                                   "l5":  17.6,
+                                   "scale":  2.75,
+                                   "multi":  true,
+                                   "noOnHit":  false
+                               },
+    "frostdraw::glacial_arc":  {
+                                   "l5":  57.8,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "frostdraw::iceberg":  {
+                               "l5":  25,
+                               "scale":  5,
+                               "multi":  false,
+                               "noOnHit":  true
+                           },
+    "flamecharm::fire_blade":  {
+                                   "l5":  30,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "flamecharm::flame_repulsion":  {
+                                        "l5":  25.6,
+                                        "scale":  2.75,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "flamecharm::burning_servants":  {
+                                         "l5":  61.6,
+                                         "scale":  2.75,
+                                         "multi":  true,
+                                         "noOnHit":  false
+                                     },
+    "flamecharm::fire_gun":  {
+                                 "l5":  14.5,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "flamecharm::flame_grab":  {
+                                   "l5":  35,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "flamecharm::fire_palm":  {
+                                  "l5":  32,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "flamecharm::fire_eruption":  {
+                                      "l5":  68,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "flamecharm::fire_forge":  {
+                                   "l5":  37,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "flamecharm::relentless_flames":  {
+                                          "l5":  103.6,
+                                          "scale":  2.75,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "flamecharm::flame_sentinel":  {
+                                       "l5":  9,
+                                       "scale":  2.75,
+                                       "multi":  true,
+                                       "noOnHit":  false
+                                   },
+    "flamecharm::rising_flame":  {
+                                     "l5":  32,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "flamecharm::flare_volley":  {
+                                     "l5":  30,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "flamecharm::ash_slam":  {
+                                 "l5":  41.6,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "flamecharm::flame_ballista":  {
+                                       "l5":  96,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "flamecharm::flaming_scourge":  {
+                                        "l5":  42,
+                                        "scale":  2.75,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "flamecharm::searing_snare":  {
+                                      "l5":  40,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "flamecharm::flame_leap":  {
+                                   "l5":  10,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "flamecharm::flame_assault":  {
+                                      "l5":  40,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "thundercall::lightning_blade":  {
+                                         "l5":  41.25,
+                                         "scale":  2.75,
+                                         "multi":  false,
+                                         "noOnHit":  false
+                                     },
+    "thundercall::jolt_grab":  {
+                                   "l5":  28,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "thundercall::lightning_beam":  {
+                                        "l5":  36,
+                                        "scale":  2.75,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "thundercall::electro_carve":  {
+                                       "l5":  70,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "thundercall::fleeting_sparks":  {
+                                         "l5":  33,
+                                         "scale":  2.75,
+                                         "multi":  false,
+                                         "noOnHit":  false
+                                     },
+    "thundercall::lightning_impact":  {
+                                          "l5":  29,
+                                          "scale":  2.75,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "thundercall::lightning_clones":  {
+                                          "l5":  24,
+                                          "scale":  2.75,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "thundercall::lightning_strike":  {
+                                          "l5":  63,
+                                          "scale":  2.75,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "thundercall::thunder_kick":  {
+                                      "l5":  37,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "thundercall::storm_blades":  {
+                                      "l5":  33,
+                                      "scale":  2.75,
+                                      "multi":  true,
+                                      "noOnHit":  false
+                                  },
+    "thundercall::grand_javelin":  {
+                                       "l5":  44.2,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "thundercall::bolt_piercer":  {
+                                      "l5":  19,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "thundercall::emotion_wave":  {
+                                      "l5":  31.05,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "thundercall::rising_thunder":  {
+                                        "l5":  60.2,
+                                        "scale":  2.75,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "thundercall::lightning_assault":  {
+                                           "l5":  25,
+                                           "scale":  2.75,
+                                           "multi":  false,
+                                           "noOnHit":  false
+                                       },
+    "galebreathe::wind_blade":  {
+                                    "l5":  28,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "galebreathe::air_force":  {
+                                   "l5":  31.6,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "galebreathe::tornado_kick":  {
+                                      "l5":  112,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "galebreathe::gale_lunge":  {
+                                    "l5":  17.5,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "galebreathe::tornado":  {
+                                 "l5":  186.48,
+                                 "scale":  2.75,
+                                 "multi":  true,
+                                 "noOnHit":  false
+                             },
+    "galebreathe::heavenly_wind":  {
+                                       "l5":  43,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "galebreathe::galetrap":  {
+                                  "l5":  35,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "galebreathe::gale_punch":  {
+                                    "l5":  52.5,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "galebreathe::wind_forge":  {
+                                    "l5":  36,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "galebreathe::twister_kicks":  {
+                                       "l5":  48.8,
+                                       "scale":  2.75,
+                                       "multi":  true,
+                                       "noOnHit":  false
+                                   },
+    "galebreathe::updraft":  {
+                                 "l5":  44.2,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "galebreathe::champion_s_whirlthrow":  {
+                                               "l5":  61,
+                                               "scale":  2.75,
+                                               "multi":  false,
+                                               "noOnHit":  false
+                                           },
+    "galebreathe::rising_wind":  {
+                                     "l5":  48,
+                                     "scale":  5,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "galebreathe::wind_gun":  {
+                                  "l5":  48,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "galebreathe::wind_carve":  {
+                                    "l5":  44.4,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "galebreathe::astral_wind":  {
+                                     "l5":  43.25,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "galebreathe::pillars_of_erisia":  {
+                                           "l5":  47,
+                                           "scale":  2.75,
+                                           "multi":  false,
+                                           "noOnHit":  false
+                                       },
+    "galebreathe::wind_passage":  {
+                                      "l5":  54.5,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "shadowcast::dark_blade":  {
+                                   "l5":  48,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "shadowcast::shadow_gun":  {
+                                   "l5":  37,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "shadowcast::clutching_shadow":  {
+                                         "l5":  40.8,
+                                         "scale":  2.75,
+                                         "multi":  false,
+                                         "noOnHit":  false
+                                     },
+    "shadowcast::shadow_chains":  {
+                                      "l5":  43.26,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "shadowcast::shadow_eruption":  {
+                                        "l5":  26,
+                                        "scale":  2.75,
+                                        "multi":  true,
+                                        "noOnHit":  false
+                                    },
+    "shadowcast::shadow_seekers":  {
+                                       "l5":  70,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "shadowcast::shadow_roar":  {
+                                    "l5":  72,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "shadowcast::rising_shadow":  {
+                                      "l5":  27,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "shadowcast::shade_bringer":  {
+                                      "l5":  34.5,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "shadowcast::eclipse_kick":  {
+                                     "l5":  115,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "shadowcast::shadow_vortex":  {
+                                      "l5":  8.4,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "shadowcast::umbral_slash":  {
+                                     "l5":  36,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "shadowcast::encircle":  {
+                                 "l5":  30,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "shadowcast::shadow_assault":  {
+                                       "l5":  48,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "shadowcast::shade_step":  {
+                                   "l5":  26,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "shadowcast::shade_devour":  {
+                                     "l5":  13.6,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "ironsing::metal_eruption":  {
+                                     "l5":  32.5,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "ironsing::needle_barrage":  {
+                                     "l5":  38,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "ironsing::metal_kick":  {
+                                 "l5":  31.2,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "ironsing::metal_rain":  {
+                                 "l5":  6.24,
+                                 "scale":  2.75,
+                                 "multi":  true,
+                                 "noOnHit":  false
+                             },
+    "ironsing::caltrops":  {
+                               "l5":  41.6,
+                               "scale":  2.75,
+                               "multi":  false,
+                               "noOnHit":  false
+                           },
+    "ironsing::firing_line":  {
+                                  "l5":  7.8,
+                                  "scale":  2.75,
+                                  "multi":  true,
+                                  "noOnHit":  false
+                              },
+    "ironsing::oxidizing_rush":  {
+                                     "l5":  91,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "ironsing::metal_fakeout":  {
+                                    "l5":  49.4,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "ironsing::iron_quills":  {
+                                  "l5":  36.4,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "ironsing::metal_armament":  {
+                                     "l5":  20,
+                                     "scale":  0,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "ironsing::metal_gatling":  {
+                                    "l5":  66.5,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "ironsing::iron_slam":  {
+                                "l5":  50.7,
+                                "scale":  2.75,
+                                "multi":  false,
+                                "noOnHit":  false
+                            },
+    "ironsing::iron_hug":  {
+                               "l5":  58.93,
+                               "scale":  2.75,
+                               "multi":  false,
+                               "noOnHit":  false
+                           },
+    "ironsing::rocket_lance":  {
+                                   "l5":  45.5,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "ironsing::metal_rampart":  {
+                                    "l5":  33.8,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "ironsing::metal_ball":  {
+                                 "l5":  30.89,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "ironsing::chain_pull":  {
+                                 "l5":  28,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "ironsing::metal_turret":  {
+                                   "l5":  18,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "bloodrend::crucifixion":  {
+                                   "l5":  40,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "bloodrend::blood_orb":  {
+                                 "l5":  32.5,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "bloodrend::scarlet_cyclone":  {
+                                       "l5":  130,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "bloodrend::vicious_descent":  {
+                                       "l5":  48.5,
+                                       "scale":  2.75,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "bloodrend::blood_stakes":  {
+                                    "l5":  81,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "bloodrend::bloodedge":  {
+                                 "l5":  32,
+                                 "scale":  2.75,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "bloodrend::scarlet_cannon":  {
+                                      "l5":  51,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "bloodrend::veinbreaker":  {
+                                   "l5":  110,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "bloodrend::soulflare_siphon":  {
+                                        "l5":  43.75,
+                                        "scale":  2.75,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "bloodrend::razor_blitz":  {
+                                   "l5":  52.5,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               },
+    "bloodrend::crimson_rain":  {
+                                    "l5":  46.5,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "bloodrend::crimson_surge":  {
+                                     "l5":  48,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "bloodrend::bloodtide_ritual":  {
+                                        "l5":  62,
+                                        "scale":  2.75,
+                                        "multi":  true,
+                                        "noOnHit":  false
+                                    },
+    "bloodrend::bloodcurdle":  {
+                                   "l5":  49,
+                                   "scale":  2.75,
+                                   "multi":  true,
+                                   "noOnHit":  false
+                               },
+    "bloodrend::sanguine_dive":  {
+                                     "l5":  40,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "bloodrend::vein_tendrils":  {
+                                     "l5":  41,
+                                     "scale":  2.75,
+                                     "multi":  false,
+                                     "noOnHit":  false
+                                 },
+    "attunementless::strong_left":  {
+                                        "l5":  45,
+                                        "scale":  1.65,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "attunementless::rapid_punches":  {
+                                          "l5":  90,
+                                          "scale":  1.65,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "attunementless::table_flip":  {
+                                       "l5":  60,
+                                       "scale":  1.65,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "attunementless::tacet_drop_kick":  {
+                                            "l5":  27,
+                                            "scale":  1.65,
+                                            "multi":  false,
+                                            "noOnHit":  false
+                                        },
+    "attunementless::skyshatter_kick":  {
+                                            "l5":  120,
+                                            "scale":  1.65,
+                                            "multi":  false,
+                                            "noOnHit":  false
+                                        },
+    "attunementless::revenge":  {
+                                    "l5":  16,
+                                    "scale":  1.65,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "attunementless::ether_barrage":  {
+                                          "l5":  48,
+                                          "scale":  1.65,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "attunementless::exhaustion_strike":  {
+                                              "l5":  28,
+                                              "scale":  1.65,
+                                              "multi":  false,
+                                              "noOnHit":  false
+                                          },
+    "attunementless::rapid_slashes":  {
+                                          "l5":  26.67,
+                                          "scale":  1.65,
+                                          "multi":  true,
+                                          "noOnHit":  false
+                                      },
+    "attunementless::ceaseless_slashes":  {
+                                              "l5":  290,
+                                              "scale":  0,
+                                              "multi":  false,
+                                              "noOnHit":  false
+                                          },
+    "attunementless::karita_leap":  {
+                                        "l5":  42,
+                                        "scale":  1.65,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "attunementless::karita_divebomb":  {
+                                            "l5":  36,
+                                            "scale":  1.65,
+                                            "multi":  false,
+                                            "noOnHit":  false
+                                        },
+    "attunementless::master_s_flourish":  {
+                                              "l5":  42,
+                                              "scale":  1.65,
+                                              "multi":  false,
+                                              "noOnHit":  false
+                                          },
+    "attunementless::prominence_draw":  {
+                                            "l5":  41,
+                                            "scale":  1.65,
+                                            "multi":  false,
+                                            "noOnHit":  false
+                                        },
+    "attunementless::flashdraw_strike":  {
+                                             "l5":  28,
+                                             "scale":  1.65,
+                                             "multi":  false,
+                                             "noOnHit":  false
+                                         },
+    "attunementless::twincleave":  {
+                                       "l5":  42.55,
+                                       "scale":  1.65,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "attunementless::pressure_blast":  {
+                                           "l5":  54,
+                                           "scale":  1.65,
+                                           "multi":  false,
+                                           "noOnHit":  false
+                                       },
+    "attunementless::punishment":  {
+                                       "l5":  30,
+                                       "scale":  1.65,
+                                       "multi":  false,
+                                       "noOnHit":  false
+                                   },
+    "attunementless::onslaught":  {
+                                      "l5":  76,
+                                      "scale":  1.65,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "attunementless::throw":  {
+                                  "l5":  28,
+                                  "scale":  3,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "attunementless::twinstrikes":  {
+                                        "l5":  76.51,
+                                        "scale":  1.65,
+                                        "multi":  false,
+                                        "noOnHit":  false
+                                    },
+    "attunementless::shoulder_bash":  {
+                                          "l5":  22.5,
+                                          "scale":  1.65,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "attunementless::gaze":  {
+                                 "l5":  3,
+                                 "scale":  0,
+                                 "multi":  false,
+                                 "noOnHit":  true
+                             },
+    "attunementless::glare":  {
+                                  "l5":  1,
+                                  "scale":  0,
+                                  "multi":  false,
+                                  "noOnHit":  true
+                              },
+    "attunementless::taunt":  {
+                                  "l5":  1,
+                                  "scale":  0,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "attunementless::sing":  {
+                                 "l5":  1,
+                                 "scale":  0,
+                                 "multi":  false,
+                                 "noOnHit":  false
+                             },
+    "attunementless::dread_whisper":  {
+                                          "l5":  18,
+                                          "scale":  1.65,
+                                          "multi":  false,
+                                          "noOnHit":  false
+                                      },
+    "hybrid::flashfire_sweep":  {
+                                    "l5":  25,
+                                    "scale":  2.75,
+                                    "multi":  false,
+                                    "noOnHit":  false
+                                },
+    "hybrid::iron_tether":  {
+                                "l5":  16.72,
+                                "scale":  2.75,
+                                "multi":  false,
+                                "noOnHit":  false
+                            },
+    "hybrid::permafrost_prison":  {
+                                      "l5":  17,
+                                      "scale":  2.75,
+                                      "multi":  false,
+                                      "noOnHit":  false
+                                  },
+    "hybrid::tempest_blitz":  {
+                                  "l5":  42,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "hybrid::infused_slash":  {
+                                  "l5":  22,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "hybrid::rising_plasma":  {
+                                  "l5":  37.8,
+                                  "scale":  2.75,
+                                  "multi":  false,
+                                  "noOnHit":  false
+                              },
+    "hybrid::spinning_serum":  {
+                                   "l5":  54,
+                                   "scale":  2.75,
+                                   "multi":  false,
+                                   "noOnHit":  false
+                               }
+}

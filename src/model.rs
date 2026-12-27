@@ -2,10 +2,59 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MANTRAS_RAW: &str = include_str!("../data/mantras.json");
+pub const MANTRA_DMG_RAW: &str = include_str!("../data/mantra_dmg.json");
 pub const CURRENT_DATA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MantraDmgInfo {
+    pub l5: f64,
+    pub scale: f64,
+    #[serde(default)]
+    pub multi: bool,
+    #[serde(default)]
+    pub no_on_hit: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BloodlessEstimate {
+    pub can_proc: bool,
+    pub no_on_hit_wiki: bool,
+    pub heal_hp: f64,
+    pub heal_cap: f64,
+    pub blue_save: i32,
+    pub hp_per_ether: f64,
+    pub multi: bool,
+    pub high_value: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AutoTuneReport {
+    pub reached_target: bool,
+    pub combo_cost: i32,
+    pub combo_budget: i32,
+    pub heavy_count: usize,
+    pub heavy_limit: usize,
+    pub protected_bloodless: usize,
+    pub gems_changed: usize,
+    pub mods_trimmed: usize,
+}
+
+pub fn mantra_dmg_map() -> &'static BTreeMap<String, MantraDmgInfo> {
+    static MAP: OnceLock<BTreeMap<String, MantraDmgInfo>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        serde_json::from_str(MANTRA_DMG_RAW).unwrap_or_default()
+    })
+}
+
+pub fn mantra_dmg_info(id: &str) -> Option<&'static MantraDmgInfo> {
+    mantra_dmg_map().get(id)
+}
 
 #[derive(Debug, Clone)]
 pub struct ModifierDef {
@@ -198,6 +247,12 @@ pub struct BuildState {
     #[serde(default = "default_true")]
     pub ignore_wisp_ether: bool,
     #[serde(default)]
+    pub bloodless_brain: bool,
+    #[serde(default)]
+    pub bloodless_nlk: bool,
+    #[serde(default)]
+    pub bloodless_gank: bool,
+    #[serde(default)]
     pub data_version: u32,
     pub tempo: i32,
     #[serde(default)]
@@ -232,6 +287,9 @@ impl Default for BuildState {
             magical_resolve: false,
             keen_recovery: false,
             ignore_wisp_ether: true,
+            bloodless_brain: false,
+            bloodless_nlk: false,
+            bloodless_gank: false,
             data_version: CURRENT_DATA_VERSION,
             tempo: 100,
             items: BTreeMap::new(),
@@ -352,6 +410,98 @@ impl BuildState {
         if self.overload { 4 } else { 3 }
     }
 
+    pub fn over_cap_modifiers(&self, mantras: &[Mantra]) -> Vec<(String, String, u32)> {
+        let cap = self.mod_per_type_cap();
+        let mut out = Vec::new();
+        for m in mantras {
+            if let Some(it) = self.items.get(&m.id) {
+                if !it.selected {
+                    continue;
+                }
+                let max_cnt = it.mods.values().copied().max().unwrap_or(0);
+                if max_cnt > cap {
+                    out.push((m.id.clone(), m.name.clone(), max_cnt));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn clamp_modifiers_to_cap(&mut self) -> usize {
+        let cap = self.mod_per_type_cap();
+        let mut trimmed = 0usize;
+        for it in self.items.values_mut() {
+            for cnt in it.mods.values_mut() {
+                if *cnt > cap {
+                    trimmed += (*cnt - cap) as usize;
+                    *cnt = cap;
+                }
+            }
+        }
+        trimmed
+    }
+
+    pub fn blue_gem_mult(&self) -> f64 {
+        if self.im_blue { 0.55 } else { 0.75 }
+    }
+
+    pub fn item_gem_mult(&self, gem: &str) -> f64 {
+        if gem == "Blue" {
+            self.blue_gem_mult()
+        } else if gem == "Warped Blue" && self.swimming {
+            0.50
+        } else {
+            1.0
+        }
+    }
+
+    pub fn bloodless_cap(&self) -> f64 {
+        match (self.bloodless_nlk, self.bloodless_brain) {
+            (false, false) => 15.0,
+            (false, true) => 20.0,
+            (true, false) => 30.0,
+            (true, true) => 35.0,
+        }
+    }
+
+    pub fn bloodless_heal_from_scaled(&self, scaled_dmg: f64) -> f64 {
+        let nlk_mult = if self.bloodless_nlk { 0.67 } else { 1.0 };
+        (scaled_dmg.max(0.0) * 0.8 * nlk_mult * 0.3).min(self.bloodless_cap())
+    }
+
+    pub fn bloodless_estimate(&self, m: &Mantra, it: &ItemState) -> Option<BloodlessEstimate> {
+        let info = mantra_dmg_info(&m.id)?;
+        let no_on_hit_wiki = info.no_on_hit;
+        let can_proc = !no_on_hit_wiki && !matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility");
+        let mult_targets = if self.bloodless_gank { 2.0 } else { 1.0 };
+        let scaled_dmg = info.l5 * (1.0 + (info.scale / 1000.0) * 80.0) * mult_targets;
+        let heal_cap = self.bloodless_cap();
+        let heal_hp = if can_proc {
+            self.bloodless_heal_from_scaled(scaled_dmg)
+        } else {
+            0.0
+        };
+        let raw_cost = self.calc_cost(it).raw_cost;
+        let blue_cost = (raw_cost as f64 * self.blue_gem_mult()).round() as i32;
+        let blue_save = (raw_cost - blue_cost).max(0);
+        let hp_per_ether = if blue_save > 0 {
+            heal_hp / blue_save as f64
+        } else {
+            0.0
+        };
+        let high_value = can_proc && heal_hp >= 12.0 && hp_per_ether >= 0.75;
+        Some(BloodlessEstimate {
+            can_proc,
+            no_on_hit_wiki,
+            heal_hp,
+            heal_cap,
+            blue_save,
+            hp_per_ether,
+            multi: info.multi,
+            high_value,
+        })
+    }
+
     pub fn ensure_item(&mut self, m: &Mantra) -> &mut ItemState {
         self.items
             .entry(m.id.clone())
@@ -387,13 +537,7 @@ impl BuildState {
         }
         let m_neuro = if self.neuro { 0.8 } else { 1.0 };
         let mod_cost = (t1 * 10 + t2 * 20) as f64 * m_neuro;
-        let gem_mult = if it.gem == "Blue" {
-            if self.im_blue { 0.55 } else { 0.75 }
-        } else if it.gem == "Warped Blue" && self.swimming {
-            0.50
-        } else {
-            1.0
-        };
+        let gem_mult = self.item_gem_mult(&it.gem);
         let raw_cost = it.base_ether.max(0) as f64 + mod_cost;
         let final_cost = (raw_cost * gem_mult).round() as i32;
         CostResult {
@@ -422,7 +566,7 @@ impl BuildState {
         0.5_f64.max(max_ether * regen_pct * flaw_mult)
     }
 
-    pub fn auto_tune(&mut self, mantras: &[Mantra]) -> Result<i32, &'static str> {
+    pub fn auto_tune(&mut self, mantras: &[Mantra]) -> Result<AutoTuneReport, &'static str> {
         let selected_ids: Vec<String> = mantras
             .iter()
             .filter(|m| {
@@ -437,13 +581,23 @@ impl BuildState {
         let max_ether = self.max_ether();
         let combo_budget = self.combo_budget();
         let heavy_limit = self.heavy_limit();
+        let blue_mult = self.blue_gem_mult();
+        let mut gems_changed = 0usize;
+        let mut mods_trimmed = 0usize;
 
-        // 1) Support / Mobility (and Wisp only if not ignored) -> Blue Gem
+        // 1) Support / Mobility / (Wisp if not ignored) / Wiki no-on-hit -> Blue Gem
+        // Never downgrade a cheaper gem (e.g. Warped Blue -50% while swimming).
         for m in mantras {
-            if selected_ids.contains(&m.id)
-                && matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility")
-            {
-                self.ensure_item(m).gem = "Blue".to_string();
+            if !selected_ids.contains(&m.id) {
+                continue;
+            }
+            let no_on_hit = mantra_dmg_info(&m.id).map(|d| d.no_on_hit).unwrap_or(false);
+            if matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility") || no_on_hit {
+                let cur_mult = self.item_gem_mult(&self.get_item(m).gem);
+                if blue_mult + 1e-6 < cur_mult {
+                    self.ensure_item(m).gem = "Blue".to_string();
+                    gems_changed += 1;
+                }
             }
         }
 
@@ -483,36 +637,83 @@ impl BuildState {
                 .filter(|(_, c)| c.final_cost as f64 > max_ether as f64 * 0.25)
                 .collect();
             heavy_list.sort_by(|a, b| b.1.final_cost.cmp(&a.1.final_cost));
+            let heavy_count = heavy_list.len();
 
-            if combo_cost <= combo_budget && heavy_list.len() <= heavy_limit {
+            if combo_cost <= combo_budget && heavy_count <= heavy_limit {
                 break;
             }
 
-            // Convert highest-cost non-Blue in heavy, then combo
+            let is_upgradable = |it: &ItemState| -> bool {
+                blue_mult + 1e-6 < self.item_gem_mult(&it.gem)
+            };
+            let is_protected_bloodless = |m: &Mantra, it: &ItemState| -> bool {
+                it.gem == "Bloodless"
+                    && self
+                        .bloodless_estimate(m, it)
+                        .map(|e| e.high_value)
+                        .unwrap_or(false)
+            };
+
+            // Pass A: convert highest-cost non-protected eligible mantra (never downgrade Warped Blue!)
             let mut to_blue: Option<String> = heavy_list
                 .iter()
-                .find(|(m, _)| self.get_item(m).gem != "Blue")
+                .find(|(m, _)| {
+                    let it = self.get_item(m);
+                    is_upgradable(&it) && !is_protected_bloodless(m, &it)
+                })
                 .map(|(m, _)| m.id.clone());
 
             if to_blue.is_none() {
-                let mut combo_non_blue: Vec<(&Mantra, i32)> = combo_list
+                let mut combo_candidates: Vec<(&Mantra, i32)> = combo_list
                     .iter()
                     .copied()
-                    .filter(|m| self.get_item(m).gem != "Blue")
+                    .filter(|m| {
+                        let it = self.get_item(m);
+                        is_upgradable(&it) && !is_protected_bloodless(m, &it)
+                    })
                     .map(|m| (m, self.calc_cost(&self.get_item(m)).final_cost))
                     .collect();
-                combo_non_blue.sort_by(|a, b| b.1.cmp(&a.1));
-                to_blue = combo_non_blue.first().map(|(m, _)| m.id.clone());
+                combo_candidates.sort_by(|a, b| b.1.cmp(&a.1));
+                to_blue = combo_candidates.first().map(|(m, _)| m.id.clone());
+            }
+
+            // Pass B: if still over budget, sacrifice lowest HP/Ether Bloodless first
+            if to_blue.is_none() {
+                let mut bloodless_pool: Vec<(&Mantra, f64, i32)> = heavy_list
+                    .iter()
+                    .map(|(m, _)| *m)
+                    .chain(combo_list.iter().copied())
+                    .filter(|m| {
+                        let it = self.get_item(m);
+                        it.gem == "Bloodless" && is_upgradable(&it)
+                    })
+                    .map(|m| {
+                        let it = self.get_item(m);
+                        let ratio = self
+                            .bloodless_estimate(m, &it)
+                            .map(|e| e.hp_per_ether)
+                            .unwrap_or(0.0);
+                        let cost = self.calc_cost(&it).final_cost;
+                        (m, ratio, cost)
+                    })
+                    .collect();
+                bloodless_pool.sort_by(|a, b| {
+                    a.1.partial_cmp(&b.1)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| b.2.cmp(&a.2))
+                });
+                to_blue = bloodless_pool.first().map(|(m, _, _)| m.id.clone());
             }
 
             if let Some(id) = to_blue {
                 if let Some(it) = self.items.get_mut(&id) {
                     it.gem = "Blue".to_string();
+                    gems_changed += 1;
                     continue;
                 }
             }
 
-            // Otherwise trim 1 Tier 2 (else Tier 1) mod from heaviest mantra
+            // Pass C: otherwise trim 1 Tier 2 (else Tier 1) mod from heaviest mantra
             let target_id: Option<String> = heavy_list.first().map(|(m, _)| m.id.clone()).or_else(|| {
                 let mut cl: Vec<(&Mantra, i32)> = combo_list
                     .iter()
@@ -546,12 +747,69 @@ impl BuildState {
                     if *v == 0 {
                         it.mods.remove(&k);
                     }
+                    mods_trimmed += 1;
                 }
             } else {
                 break;
             }
         }
-        Ok(max_ether)
+
+        // Recompute final metrics after last step (handles loop hitting 40 cleanly)
+        let final_combo: Vec<&Mantra> = {
+            let c: Vec<&Mantra> = mantras
+                .iter()
+                .filter(|m| {
+                    let it = self.get_item(m);
+                    it.selected && it.combo && selected_ids.contains(&m.id)
+                })
+                .collect();
+            if c.is_empty() {
+                mantras
+                    .iter()
+                    .filter(|m| selected_ids.contains(&m.id))
+                    .take(4)
+                    .collect()
+            } else {
+                c
+            }
+        };
+        let combo_cost: i32 = final_combo
+            .iter()
+            .map(|m| self.calc_cost(&self.get_item(m)).final_cost)
+            .sum();
+        let heavy_count = mantras
+            .iter()
+            .filter(|m| {
+                selected_ids.contains(&m.id)
+                    && self.calc_cost(&self.get_item(m)).final_cost as f64 > max_ether as f64 * 0.25
+            })
+            .count();
+        let reached_target = combo_cost <= combo_budget && heavy_count <= heavy_limit;
+        let protected_bloodless = mantras
+            .iter()
+            .filter(|m| {
+                if !selected_ids.contains(&m.id) {
+                    return false;
+                }
+                let it = self.get_item(m);
+                it.gem == "Bloodless"
+                    && self
+                        .bloodless_estimate(m, &it)
+                        .map(|e| e.high_value)
+                        .unwrap_or(false)
+            })
+            .count();
+
+        Ok(AutoTuneReport {
+            reached_target,
+            combo_cost,
+            combo_budget,
+            heavy_count,
+            heavy_limit,
+            protected_bloodless,
+            gems_changed,
+            mods_trimmed,
+        })
     }
 
     pub fn import_builder_json(&mut self, json_str: &str, mantras: &[Mantra]) -> Result<(String, usize, usize), String> {
@@ -659,6 +917,7 @@ impl BuildState {
                 "shadestep" => "shade step",
                 "dash" => "agile dash",
                 "coral spear" => "coral burst",
+                "static flash clones" => "(static flash clones)",
                 other => other,
             }
         }
@@ -674,7 +933,13 @@ impl BuildState {
         for raw_name in raw_mantras {
             let nk = norm(raw_name);
             let key = alias(&nk);
-            if let Some(found) = mantras.iter().find(|m| norm(&m.name) == key) {
+            let found_opt = mantras.iter().find(|m| norm(&m.name) == key).or_else(|| {
+                mantras.iter().find(|m| {
+                    let stripped = norm(&m.name).trim_matches(|c| c == '(' || c == ')').trim().to_string();
+                    stripped == key
+                })
+            });
+            if let Some(found) = found_opt {
                 let it = self.ensure_item(found);
                 if !it.selected {
                     it.selected = true;
@@ -782,26 +1047,72 @@ pub fn resolve_presets_path() -> PathBuf {
     env::temp_dir().join("presets.json")
 }
 
-pub fn load_presets() -> Vec<PresetEntry> {
-    let path = resolve_presets_path();
-    let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&text).unwrap_or_default()
+fn backup_corrupt_presets_file(path: &Path) -> Option<String> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let fname = format!("presets.corrupt.{}.bak", ts);
+    let bak = path.with_file_name(&fname);
+    if fs::copy(path, &bak).is_ok() {
+        Some(fname)
+    } else {
+        None
+    }
 }
 
-pub fn save_presets(list: &[PresetEntry]) -> Result<(), String> {
-    let path = resolve_presets_path();
+pub fn load_presets_from_path(path: &Path) -> (Vec<PresetEntry>, Option<String>) {
+    let Ok(text) = fs::read_to_string(path) else {
+        return (Vec::new(), None);
+    };
+    if text.trim().is_empty() {
+        return (Vec::new(), None);
+    }
+    match serde_json::from_str::<Vec<PresetEntry>>(&text) {
+        Ok(list) => (list, None),
+        Err(e) => {
+            let bak = backup_corrupt_presets_file(path);
+            let msg = if let Some(bname) = bak {
+                format!(
+                    "File presets.json bị hỏng ({}) — đã sao lưu sang {} để tránh mất dữ liệu.",
+                    e, bname
+                )
+            } else {
+                format!(
+                    "File presets.json bị hỏng ({}) — vui lòng sao lưu thủ công trước khi lưu đè!",
+                    e
+                )
+            };
+            (Vec::new(), Some(msg))
+        }
+    }
+}
+
+pub fn load_presets_checked() -> (Vec<PresetEntry>, Option<String>) {
+    load_presets_from_path(&resolve_presets_path())
+}
+
+pub fn save_presets_to_path(path: &Path, list: &[PresetEntry]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    // Safety net: if an existing file is corrupt JSON, preserve a backup before writing
+    if let Ok(existing) = fs::read_to_string(path) {
+        if !existing.trim().is_empty() && serde_json::from_str::<Vec<PresetEntry>>(&existing).is_err() {
+            let _ = backup_corrupt_presets_file(path);
+        }
+    }
     let data = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
-    if fs::write(&tmp, &data).and_then(|_| fs::rename(&tmp, &path)).is_ok() {
+    if fs::write(&tmp, &data).and_then(|_| fs::rename(&tmp, path)).is_ok() {
         return Ok(());
     }
     let _ = fs::remove_file(&tmp);
-    fs::write(&path, data).map_err(|e| e.to_string())
+    fs::write(path, data).map_err(|e| e.to_string())
+}
+
+pub fn save_presets(list: &[PresetEntry]) -> Result<(), String> {
+    save_presets_to_path(&resolve_presets_path(), list)
 }
 
 #[cfg(test)]
@@ -987,5 +1298,129 @@ mod tests {
         old.items.get_mut(&gale.id).unwrap().base_ether = 70;
         assert_eq!(old.sync_base_ether_if_outdated(&mantras), 0);
         assert_eq!(old.get_item(gale).base_ether, 70);
+    }
+
+    #[test]
+    fn auto_tune_preserves_warped_blue_while_swimming() {
+        let mantras = load_mantras();
+        let m = mantras.iter().find(|m| m.name == "Gale Lunge").unwrap();
+        let mut s = BuildState::default();
+        s.manual_ether = true;
+        s.manual_max_ether = 150;
+        s.swimming = true;
+        let it = s.ensure_item(m);
+        it.selected = true;
+        it.combo = true;
+        it.gem = "Warped Blue".into();
+        let _ = s.auto_tune(&mantras).unwrap();
+        assert_eq!(s.get_item(m).gem, "Warped Blue");
+    }
+
+    #[test]
+    fn auto_tune_reports_unreached_target() {
+        let mantras = load_mantras();
+        let m = mantras.iter().find(|m| m.name == "Skyshatter Kick").unwrap();
+        let mut s = BuildState::default();
+        s.manual_ether = true;
+        s.manual_max_ether = 80; // combo_budget = 50, even Blue Skyshatter = 90 > 50
+        let it = s.ensure_item(m);
+        it.selected = true;
+        it.combo = true;
+        it.mods.clear();
+        let report = s.auto_tune(&mantras).unwrap();
+        assert!(!report.reached_target);
+        assert!(report.combo_cost > report.combo_budget);
+    }
+
+    #[test]
+    fn auto_tune_prefers_keeping_high_value_bloodless() {
+        let mantras = load_mantras();
+        let burn = mantras.iter().find(|m| m.name == "Burning Servants").unwrap(); // 30E, 15HP -> 1.88 HP/E
+        let sky = mantras.iter().find(|m| m.name == "Skyshatter Kick").unwrap(); // 120E, 15HP -> 0.50 HP/E
+        let mut s = BuildState::default();
+        s.manual_ether = true;
+        s.manual_max_ether = 180; // budget = 140 (reserve 40); 30+120=150 > 140 forces tuning Skyshatter first
+        let bit = s.ensure_item(burn);
+        bit.selected = true;
+        bit.combo = true;
+        bit.gem = "Bloodless".into();
+        bit.mods.clear();
+        let sit = s.ensure_item(sky);
+        sit.selected = true;
+        sit.combo = true;
+        sit.gem = "Bloodless".into();
+        sit.mods.clear();
+        let report = s.auto_tune(&mantras).unwrap();
+        assert_eq!(s.get_item(burn).gem, "Bloodless");
+        assert_eq!(s.get_item(sky).gem, "Blue");
+        assert_eq!(report.protected_bloodless, 1);
+    }
+
+    #[test]
+    fn bloodless_heal_math_matches_wiki() {
+        let mut s = BuildState::default();
+        assert!((s.bloodless_heal_from_scaled(62.5) - 15.0).abs() < 1e-6);
+        assert!((s.bloodless_heal_from_scaled(100.0) - 15.0).abs() < 1e-6);
+        s.bloodless_brain = true;
+        assert!((s.bloodless_heal_from_scaled(83.34) - 20.0).abs() < 0.05);
+        s.bloodless_brain = false;
+        s.bloodless_nlk = true;
+        assert!((s.bloodless_heal_from_scaled(186.6) - 30.0).abs() < 0.05);
+        s.bloodless_brain = true;
+        assert!((s.bloodless_heal_from_scaled(218.0) - 35.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn presets_corrupt_backup_does_not_silently_wipe() {
+        let dir = env::temp_dir().join(format!(
+            "deb_preset_test_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("presets.json");
+        fs::write(&p, "{ broken json ").unwrap();
+        let (list, warn) = load_presets_from_path(&p);
+        assert!(list.is_empty());
+        assert!(warn.is_some());
+        let has_bak = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().starts_with("presets.corrupt."));
+        assert!(has_bak);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clamp_modifiers_to_cap_handles_overload_off() {
+        let mantras = load_mantras();
+        let m = mantras.iter().find(|m| m.name == "Gale Lunge").unwrap();
+        let mut s = BuildState::default();
+        s.overload = true;
+        let it = s.ensure_item(m);
+        it.selected = true;
+        it.mods.insert("Stratus Stone".into(), 4);
+        s.overload = false;
+        assert_eq!(s.over_cap_modifiers(&mantras).len(), 1);
+        assert_eq!(s.clamp_modifiers_to_cap(), 1);
+        assert_eq!(s.get_item(m).mods.get("Stratus Stone").copied(), Some(3));
+        assert!(s.over_cap_modifiers(&mantras).is_empty());
+    }
+
+    #[test]
+    fn import_builder_json_matches_static_flash_clones() {
+        let mantras = load_mantras();
+        let mut s = BuildState::default();
+        let sample = r#"{
+            "stats": { "buildName": "Alias Test", "traits": { "Erudition": 0 }, "meta": {} },
+            "attributes": { "base": { "Intelligence": 0, "Charisma": 0, "Willpower": 0 } },
+            "talents": [],
+            "mantras": ["Static Flash Clones", "Lightning Clones"]
+        }"#;
+        let (_, matched, total) = s.import_builder_json(sample, &mantras).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(matched, 2);
     }
 }
