@@ -185,6 +185,8 @@ pub struct BuildState {
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
+    #[serde(default)]
+    pub equipment_summary: Option<crate::equipment::EquipmentSummary>,
 }
 
 impl Default for BuildState {
@@ -204,6 +206,7 @@ impl Default for BuildState {
             overload: false,
             tempo: 100,
             items: BTreeMap::new(),
+            equipment_summary: None,
         }
     }
 }
@@ -478,56 +481,11 @@ impl BuildState {
             .unwrap_or("");
         self.outfit_regen = outfit_regen_by_name(outfit);
 
-        let mut eq_ether = 0;
-        let mut im_blue = false;
-        let mut scan_gear = |g: &serde_json::Value| {
-            if !g.is_object() {
-                return;
-            }
-            let gname = g.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            if gname.to_ascii_lowercase().contains("bluestone boots") {
-                im_blue = true;
-            }
-            if gname.to_ascii_lowercase().contains("old blood earrings") {
-                eq_ether += 5;
-            }
-            let enchant = g.get("enchant").and_then(|v| v.as_str()).unwrap_or("");
-            if enchant.to_ascii_lowercase().contains("drowned") {
-                eq_ether += 10;
-            }
-            if let Some(pips) = g.get("pips").and_then(|v| v.as_array()) {
-                for p in pips {
-                    let stat = p.get("stat").and_then(|v| v.as_str()).unwrap_or("");
-                    let rarity = p.get("rarity").and_then(|v| v.as_str()).unwrap_or("");
-                    if stat == "Ether" {
-                        eq_ether += match rarity {
-                            "Legendary" => 10,
-                            "Rare" => 8,
-                            _ => 5,
-                        };
-                    } else if stat == "Sanity" {
-                        eq_ether += 6;
-                    }
-                }
-            }
-        };
-
-        if let Some(eq) = obj.get("equipment").and_then(|v| v.as_object()) {
-            for k in ["Head", "Arms", "Legs", "Torso", "Face", "Earrings"] {
-                if let Some(g) = eq.get(k) {
-                    scan_gear(g);
-                }
-            }
-            if let Some(rings) = eq.get("Rings").and_then(|v| v.as_array()) {
-                for r in rings {
-                    scan_gear(r);
-                }
-            }
-        }
-
-        self.equip_ether = eq_ether;
+        let eq_sum = crate::equipment::summarize_build_equipment(&obj);
+        self.equip_ether = eq_sum.total_ether;
         self.manual_ether = false;
-        self.im_blue = im_blue;
+        self.im_blue = eq_sum.has_bluestone_boots;
+        self.equipment_summary = Some(eq_sum);
 
         let talents = obj.get("talents").and_then(|v| v.as_array());
         self.neuro = talents
@@ -792,7 +750,10 @@ mod tests {
         assert!(s.neuro);
         assert!(s.im_blue);
         assert_eq!(s.outfit_regen, 50);
-        assert_eq!(s.max_ether(), 120 + 50 + 100 + 10);
+        assert_eq!(s.max_ether(), 120 + 50 + 100 + 12);
         assert_eq!(s.max_tempo(), 120 + 10 + 20);
+        let eq = s.equipment_summary.as_ref().unwrap();
+        assert_eq!(eq.total_ether, 12);
+        assert_eq!(eq.total_health, 3);
     }
 }

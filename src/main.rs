@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod builder_fetch;
+mod equipment;
 mod model;
 mod updater;
 
@@ -199,6 +201,13 @@ struct BalancerApp {
     update_rx: Option<Receiver<UpdateEvent>>,
     show_update_modal: bool,
     manual_update_check: bool,
+
+    show_url_modal: bool,
+    url_input: String,
+    url_loading: bool,
+    url_error: Option<String>,
+    url_rx: Option<Receiver<Result<String, String>>>,
+    show_equip_modal: bool,
 }
 
 impl BalancerApp {
@@ -236,6 +245,12 @@ impl BalancerApp {
             update_rx,
             show_update_modal: false,
             manual_update_check: false,
+            show_url_modal: false,
+            url_input: String::new(),
+            url_loading: false,
+            url_error: None,
+            url_rx: None,
+            show_equip_modal: false,
         }
     }
 
@@ -244,6 +259,8 @@ impl BalancerApp {
             || self.show_presets
             || self.show_reset_confirm
             || self.show_update_modal
+            || self.show_url_modal
+            || self.show_equip_modal
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -253,6 +270,10 @@ impl BalancerApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.show_reset_confirm {
                 self.show_reset_confirm = false;
+            } else if self.show_equip_modal {
+                self.show_equip_modal = false;
+            } else if self.show_url_modal && !self.url_loading {
+                self.show_url_modal = false;
             } else if self.mod_modal.is_some() {
                 self.mod_modal = None;
             } else if self.show_presets {
@@ -261,6 +282,59 @@ impl BalancerApp {
                 && !matches!(self.update_state, UpdateUiState::Downloading { .. })
             {
                 self.show_update_modal = false;
+            }
+        }
+    }
+
+    fn poll_url_fetch(&mut self, ctx: &egui::Context) {
+        let Some(ref rx) = self.url_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(json_str)) => {
+                self.url_loading = false;
+                self.url_rx = None;
+                match self.state.import_builder_json(&json_str, &self.mantras) {
+                    Ok((name, matched, total)) => {
+                        let me = self.state.max_ether();
+                        let eq_hp = self
+                            .state
+                            .equipment_summary
+                            .as_ref()
+                            .map(|e| e.total_health)
+                            .unwrap_or(0);
+                        let eq_eth = self
+                            .state
+                            .equipment_summary
+                            .as_ref()
+                            .map(|e| e.total_ether)
+                            .unwrap_or(0);
+                        self.view = ViewMode::Selected;
+                        self.category = "ALL".to_string();
+                        self.show_url_modal = false;
+                        self.url_error = None;
+                        self.show_toast(format!(
+                            "Đã tải \"{}\" — {}/{} Mantra ({} E, đồ: +{} HP / +{} E)",
+                            name, matched, total, me, eq_hp, eq_eth
+                        ));
+                    }
+                    Err(e) => {
+                        self.url_error = Some(e);
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                self.url_loading = false;
+                self.url_rx = None;
+                self.url_error = Some(e);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(120));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.url_loading = false;
+                self.url_rx = None;
+                self.url_error = Some("Tiến trình tải build bị gián đoạn.".to_string());
             }
         }
     }
@@ -531,10 +605,25 @@ impl BalancerApp {
                     self.open_import_dialog();
                 }
 
+                if ui
+                    .add(
+                        egui::Button::new(rt_bold("Link Builder", 12.0, ACCENT_CYAN))
+                            .fill(ACCENT_CYAN_SOFT)
+                            .stroke(Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.65)))
+                            .rounding(Rounding::same(6.0))
+                            .min_size(Vec2::new(0.0, 28.0)),
+                    )
+                    .on_hover_text("Nhập build trực tiếp từ link https://deepwoken.co/builder?id=...")
+                    .clicked()
+                {
+                    self.url_error = None;
+                    self.show_url_modal = true;
+                }
+
                 ui.add_sized(
-                    [184.0, 28.0],
+                    [156.0, 28.0],
                     TextEdit::singleline(&mut self.state.build_name)
-                        .hint_text("Tên build (vd: My Build)...")
+                        .hint_text("Tên build...")
                         .margin(Margin::symmetric(8.0, 5.0)),
                 );
             });
@@ -1719,6 +1808,88 @@ impl BalancerApp {
                         draw_wrapped_mat_chips(ui, &mat_entries);
                     }
                 });
+
+                // 6) Equipment Stats Summary Card (from imported deepwoken.co build)
+                if let Some(eq_sum) = self.state.equipment_summary.clone() {
+                    card_frame(BG_CARD, BORDER_STRONG).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            card_header_with_icon(ui, IconKind::Diamond, ACCENT_CYAN, "Chỉ số Equipment");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(rt_bold("Chi tiết", 10.5, ACCENT_CYAN))
+                                            .fill(ACCENT_CYAN_SOFT)
+                                            .stroke(Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.55)))
+                                            .rounding(Rounding::same(5.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.show_equip_modal = true;
+                                }
+                            });
+                        });
+
+                        if !eq_sum.weapon_label.is_empty() || !eq_sum.outfit_label.is_empty() {
+                            ui.add_space(4.0);
+                            if !eq_sum.weapon_label.is_empty() {
+                                ui.label(
+                                    RichText::new(format!("Vũ khí: {}", eq_sum.weapon_label))
+                                        .size(11.0)
+                                        .color(TEXT_MAIN),
+                                );
+                            }
+                            if !eq_sum.outfit_label.is_empty() {
+                                ui.label(
+                                    RichText::new(format!("Outfit: {}", eq_sum.outfit_label))
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                );
+                            }
+                        }
+
+                        ui.add_space(6.0);
+                        let mut stat_chips: Vec<(String, String)> = eq_sum
+                            .totals
+                            .values()
+                            .map(|s| {
+                                let label = equipment::format_stat_short(s);
+                                let mut parts = label.splitn(2, " +");
+                                let k = parts.next().unwrap_or("").to_string();
+                                let v = format!("+{}", parts.next().unwrap_or(""));
+                                (v, k)
+                            })
+                            .collect();
+                        stat_chips.sort_by(|a, b| a.1.cmp(&b.1));
+                        if stat_chips.is_empty() {
+                            ui.label(RichText::new("Chưa có dữ liệu equipment.").size(11.0).color(TEXT_DIM));
+                        } else {
+                            draw_wrapped_kv_chips(ui, &stat_chips);
+                        }
+
+                        if !eq_sum.sets.is_empty() {
+                            ui.add_space(6.0);
+                            let set_str = eq_sum
+                                .sets
+                                .iter()
+                                .map(|(n, c)| format!("{} ({})", n, c))
+                                .collect::<Vec<_>>()
+                                .join("  •  ");
+                            ui.label(
+                                RichText::new(format!("Set: {}", set_str))
+                                    .size(10.5)
+                                    .color(ACCENT_AMBER),
+                            );
+                        }
+                        if !eq_sum.innate_talents.is_empty() {
+                            ui.add_space(2.0);
+                            ui.label(
+                                RichText::new(format!("Talent từ đồ: {}", eq_sum.innate_talents.join(", ")))
+                                    .size(10.5)
+                                    .color(TEXT_MUTED),
+                            );
+                        }
+                    });
+                }
             });
     }
 
@@ -2190,6 +2361,197 @@ impl BalancerApp {
         }
     }
 
+    fn draw_url_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_url_modal {
+            return;
+        }
+        let mut open = true;
+        let mut do_fetch = false;
+
+        let win_resp = Window::new("Nhập build từ deepwoken.co")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(470.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("Dán link build hoặc mã ID (vd: https://deepwoken.co/builder?id=u8pI1nZh hoặc u8pI1nZh)")
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let resp = ui.add_sized(
+                        [340.0, 28.0],
+                        TextEdit::singleline(&mut self.url_input)
+                            .hint_text("https://deepwoken.co/builder?id=...")
+                            .margin(Margin::symmetric(8.0, 5.0)),
+                    );
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !self.url_loading {
+                        do_fetch = true;
+                    }
+                    let fetch_btn = egui::Button::new(rt_bold(
+                        if self.url_loading { "Đang tải..." } else { "Nhập build" },
+                        12.0,
+                        BG_APP,
+                    ))
+                    .fill(ACCENT_CYAN)
+                    .min_size(Vec2::new(92.0, 28.0));
+                    if ui.add_enabled(!self.url_loading, fetch_btn).clicked() {
+                        do_fetch = true;
+                    }
+                });
+
+                if self.url_loading {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Đang lấy build & tính chỉ số Equipment từ deepwoken.co...");
+                    });
+                }
+
+                if let Some(ref err) = self.url_error {
+                    ui.add_space(8.0);
+                    Frame::none()
+                        .fill(BG_ROSE)
+                        .stroke(Stroke::new(1.0_f32, ACCENT_ROSE))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(Margin::same(9.0))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(err).size(11.5).color(ACCENT_ROSE));
+                        });
+                }
+
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Tự động đồng bộ: INT/WLP/Erudition, Outfit, Neuroplasticity, Neural Overload, Bluestone Boots, Mantras và toàn bộ stat Equipment (441 món nhúng sẵn).")
+                        .size(10.5)
+                        .color(TEXT_DIM),
+                );
+            });
+
+        if let Some(ir) = win_resp {
+            ctx.move_to_top(ir.response.layer_id);
+        }
+
+        if do_fetch {
+            let raw = self.url_input.trim().to_string();
+            if builder_fetch::extract_build_id(&raw).is_none() {
+                self.url_error = Some("Link hoặc ID không hợp lệ (vd: https://deepwoken.co/builder?id=u8pI1nZh).".to_string());
+            } else {
+                self.url_error = None;
+                self.url_loading = true;
+                self.url_rx = Some(builder_fetch::spawn_fetch_build_thread(raw));
+            }
+        }
+        if !open && !self.url_loading {
+            self.show_url_modal = false;
+        }
+    }
+
+    fn draw_equip_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_equip_modal {
+            return;
+        }
+        let Some(eq_sum) = self.state.equipment_summary.clone() else {
+            self.show_equip_modal = false;
+            return;
+        };
+        let mut open = true;
+        let win_resp = Window::new("Chi tiết chỉ số Equipment")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(640.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(rt_bold(format!("Tổng: {} món", eq_sum.items.len()), 12.0, ACCENT_CYAN));
+                    ui.label(RichText::new("•").color(TEXT_DIM));
+                    ui.label(rt_bold(format!("HP +{}", eq_sum.total_health), 12.0, ACCENT_GREEN));
+                    ui.label(RichText::new("•").color(TEXT_DIM));
+                    ui.label(rt_bold(format!("Ether +{}", eq_sum.total_ether), 12.0, ACCENT_CYAN));
+                    ui.label(RichText::new("•").color(TEXT_DIM));
+                    ui.label(rt_bold(format!("Phys +{:.0}%", eq_sum.total_phys), 12.0, ACCENT_AMBER));
+                    ui.label(RichText::new("•").color(TEXT_DIM));
+                    ui.label(rt_bold(format!("Elem +{:.0}%", eq_sum.total_elem), 12.0, ACCENT_INDIGO));
+                    ui.label(RichText::new("•").color(TEXT_DIM));
+                    ui.label(rt_bold(format!("Posture +{}", eq_sum.total_posture), 12.0, TEXT_MAIN));
+                    if eq_sum.total_sanity > 0 {
+                        ui.label(RichText::new("•").color(TEXT_DIM));
+                        ui.label(rt_bold(format!("Sanity +{}", eq_sum.total_sanity), 12.0, TEXT_MUTED));
+                    }
+                });
+                ui.separator();
+
+                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    for item in &eq_sum.items {
+                        Frame::none()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::symmetric(10.0, 7.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(rt_bold(&item.slot, 11.0, ACCENT_CYAN));
+                                    ui.label(rt_bold(&item.name, 12.0, TEXT_MAIN));
+                                    if item.stars > 0 {
+                                        ui.label(RichText::new(format!("({} sao)", item.stars)).size(10.5).color(ACCENT_AMBER));
+                                    }
+                                    if !item.enchant.is_empty() && item.enchant != "None" {
+                                        ui.label(rt_bold(format!("[{}]", item.enchant), 10.5, ACCENT_INDIGO));
+                                    }
+                                    if !item.set_name.is_empty() {
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            ui.label(RichText::new(format!("Set: {}", item.set_name)).size(10.0).color(TEXT_MUTED));
+                                        });
+                                    }
+                                });
+                                if !item.pips_summary.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!("Pips: {}", item.pips_summary.join("  •  ")))
+                                            .size(10.5)
+                                            .color(TEXT_MUTED),
+                                    );
+                                }
+                                if !item.innate_talents.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!("Talent: {}", item.innate_talents.join(", ")))
+                                            .size(10.5)
+                                            .color(ACCENT_GREEN),
+                                    );
+                                }
+                                if !item.stats.is_empty() {
+                                    let st_str = item
+                                        .stats
+                                        .iter()
+                                        .map(equipment::format_stat_short)
+                                        .collect::<Vec<_>>()
+                                        .join("  •  ");
+                                    ui.label(rt_bold(format!("Cộng: {}", st_str), 10.5, TEXT_MAIN));
+                                }
+                            });
+                        ui.add_space(5.0);
+                    }
+                });
+
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Lưu ý: Chỉ số đồ tính theo DB deepwoken.co (innate + pips + Drowned). Một số pip hiếm có thể chênh ±1 so với roll thực tế trong game.")
+                        .size(10.0)
+                        .color(TEXT_DIM),
+                );
+            });
+
+        if let Some(ir) = win_resp {
+            ctx.move_to_top(ir.response.layer_id);
+        }
+        if !open {
+            self.show_equip_modal = false;
+        }
+    }
+
     fn draw_toast(&mut self, ctx: &egui::Context) {
         let Some((msg, until)) = self.toast.clone() else {
             return;
@@ -2218,6 +2580,7 @@ impl BalancerApp {
 impl eframe::App for BalancerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_updater(ctx);
+        self.poll_url_fetch(ctx);
         self.handle_shortcuts(ctx);
 
         egui::TopBottomPanel::top("topbar")
@@ -2260,6 +2623,8 @@ impl eframe::App for BalancerApp {
         self.draw_presets_modal(ctx);
         self.draw_reset_modal(ctx);
         self.draw_update_modal(ctx);
+        self.draw_url_modal(ctx);
+        self.draw_equip_modal(ctx);
         self.draw_toast(ctx);
     }
 }
@@ -2325,6 +2690,14 @@ fn draw_mod_tier_grid(
 }
 
 fn draw_wrapped_mat_chips(ui: &mut egui::Ui, entries: &[(String, u32)]) {
+    let pairs: Vec<(String, String)> = entries
+        .iter()
+        .map(|(name, cnt)| (format!("{}x ", cnt), name.clone()))
+        .collect();
+    draw_wrapped_kv_chips(ui, &pairs);
+}
+
+fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
     let font_cnt = bold_font(11.0);
     let font_nm = FontId::proportional(11.0);
     let pad_x = 8.0;
@@ -2344,10 +2717,11 @@ fn draw_wrapped_mat_chips(ui: &mut egui::Ui, entries: &[(String, u32)]) {
     let mut cur_row: Vec<ChipGalley> = Vec::new();
     let mut cur_w = 0.0_f32;
 
-    for (name, cnt) in entries {
+    for (prefix, name) in entries {
+        let sep = if prefix.ends_with(' ') { "" } else { " " };
         let g_cnt = ui
             .painter()
-            .layout_no_wrap(format!("{}x ", cnt), font_cnt.clone(), ACCENT_CYAN);
+            .layout_no_wrap(format!("{}{}", prefix, sep), font_cnt.clone(), ACCENT_CYAN);
         let g_nm = ui
             .painter()
             .layout_no_wrap(name.clone(), font_nm.clone(), TEXT_MAIN);
@@ -2593,6 +2967,32 @@ fn main() -> eframe::Result<()> {
             }
         }
         std::process::exit(0);
+    }
+
+    let args: Vec<String> = env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--import-url") {
+        let Some(url) = args.get(pos + 1) else {
+            log_line("ERR:missing url");
+            std::process::exit(1);
+        };
+        let mantras = load_mantras();
+        let mut s = BuildState::default();
+        match builder_fetch::fetch_build_json(url).and_then(|j| s.import_builder_json(&j, &mantras)) {
+            Ok((name, matched, total)) => {
+                let eq = s.equipment_summary.clone().unwrap_or_default();
+                log_line(&format!(
+                    "OK_IMPORT name=\"{}\" mantras={}/{} max_ether={} max_tempo={} neuro={} im_blue={} eq_hp={} eq_ether={} eq_phys={:.0}% eq_elem={:.0}% eq_posture={} eq_sanity={} items={} sets={:?}",
+                    name, matched, total, s.max_ether(), s.max_tempo(), s.neuro, s.im_blue,
+                    eq.total_health, eq.total_ether, eq.total_phys, eq.total_elem,
+                    eq.total_posture, eq.total_sanity, eq.items.len(), eq.sets
+                ));
+                std::process::exit(0);
+            }
+            Err(e) => {
+                log_line(&format!("IMPORT_ERR:{}", e));
+                std::process::exit(1);
+            }
+        }
     }
 
     let options = eframe::NativeOptions {
