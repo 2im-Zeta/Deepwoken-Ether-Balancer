@@ -371,10 +371,7 @@ impl BackgroundPlayer {
 
     pub fn update_and_paint(&mut self, ctx: &egui::Context, paused: bool, fit: BgFit, dim: f32) {
         let screen = ctx.screen_rect();
-        let painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Background,
-            egui::Id::new("bg_media_layer"),
-        ));
+        let painter = ctx.layer_painter(egui::LayerId::background());
 
         let mut painted_tex: Option<(egui::TextureId, Vec2)> = None;
 

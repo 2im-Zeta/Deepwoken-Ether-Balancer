@@ -39,13 +39,8 @@ fn pal() -> ThemePalette {
 
 // Design Tokens — Abyssal Slate-Navy Dark Mode (WCAG AA >= 4.5:1 verified)
 const BG_APP: Color32 = Color32::from_rgb(10, 16, 29);         // #0A101D
-const BG_PANEL: Color32 = Color32::from_rgb(15, 23, 42);       // #0F172A
-const BG_CONFIG: Color32 = Color32::from_rgb(12, 19, 36);      // #0C1324
 const BG_CARD: Color32 = Color32::from_rgb(20, 31, 53);        // #141F35
 const BG_INPUT: Color32 = Color32::from_rgb(26, 39, 66);       // #1A2742
-const BG_ROW_ALT: Color32 = Color32::from_rgb(17, 27, 46);     // #111B2E
-const BG_ROW_SEL: Color32 = Color32::from_rgb(21, 47, 79);     // #152F4F
-const BG_ROW_COMBO: Color32 = Color32::from_rgb(31, 45, 84);   // #1F2D54
 const BORDER: Color32 = Color32::from_rgb(41, 58, 92);         // #293A5C
 const BORDER_STRONG: Color32 = Color32::from_rgb(59, 82, 126); // #3B527E
 const SCRIM: Color32 = Color32::from_rgba_premultiplied(3, 6, 14, 175);
