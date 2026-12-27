@@ -826,6 +826,12 @@ impl BalancerApp {
                 "Keen Recovery (Feint M1)",
                 "M1 trúng sau khi feint mantra hoàn 100% Ether (≥55 INT hoàn 200%)",
             );
+            toggle_chip(
+                ui,
+                &mut self.state.ignore_wisp_ether,
+                "Bỏ qua Wisp (dùng ngoài combat)",
+                "Wisp cast 1 lần ngoài combat rồi hồi Ether ngay nên không tính vào Combo, Chiêu nặng, Auto-Tune hay Feint (vẫn tính trong Nguyên liệu & Devastating Power)",
+            );
         });
     }
 
@@ -1275,36 +1281,54 @@ impl BalancerApp {
                                     },
                                 );
 
-                                // Cost Badge (color + text + percentage)
-                                let (fg, bg) = match lvl {
-                                    CostLevel::Light => (ACCENT_GREEN, BG_GREEN),
-                                    CostLevel::Mid => (ACCENT_AMBER, BG_AMBER),
-                                    CostLevel::Heavy => (ACCENT_ROSE, BG_ROSE),
+                                // Cost Badge (Wisp ignored -> muted Out-combat badge)
+                                let is_wisp_ignored = self.state.ignore_wisp_ether && m.mtype == "Wisp";
+                                let (fg, bg) = if is_wisp_ignored {
+                                    (TEXT_MUTED, pal().bg_input)
+                                } else {
+                                    match lvl {
+                                        CostLevel::Light => (ACCENT_GREEN, BG_GREEN),
+                                        CostLevel::Mid => (ACCENT_AMBER, BG_AMBER),
+                                        CostLevel::Heavy => (ACCENT_ROSE, BG_ROSE),
+                                    }
                                 };
                                 ui.allocate_ui_with_layout(
                                     Vec2::new(92.0, 36.0),
                                     Layout::centered_and_justified(egui::Direction::TopDown),
                                     |ui| {
-                                        Frame::none()
+                                        let badge_resp = Frame::none()
                                             .fill(bg)
-                                            .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.6)))
+                                            .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.55)))
                                             .rounding(Rounding::same(6.0))
                                             .inner_margin(Margin::symmetric(6.0, 3.0))
                                             .show(ui, |ui| {
                                                 ui.vertical_centered(|ui| {
                                                     ui.spacing_mut().item_spacing.y = 0.0;
                                                     ui.label(rt_bold(format!("{} E", cost.final_cost), 12.5, fg));
-                                                    ui.label(
-                                                        RichText::new(format!(
-                                                            "{} • {}%",
-                                                            lvl_label,
-                                                            (pct * 100.0).round() as i32
-                                                        ))
-                                                        .size(9.5)
-                                                        .color(fg),
-                                                    );
+                                                    if is_wisp_ignored {
+                                                        ui.label(
+                                                            RichText::new("Wisp • ngoài")
+                                                                .size(9.5)
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                    } else {
+                                                        ui.label(
+                                                            RichText::new(format!(
+                                                                "{} • {}%",
+                                                                lvl_label,
+                                                                (pct * 100.0).round() as i32
+                                                            ))
+                                                            .size(9.5)
+                                                            .color(fg),
+                                                        );
+                                                    }
                                                 });
                                             });
+                                        if is_wisp_ignored {
+                                            badge_resp.response.on_hover_text(
+                                                "Wisp chỉ dùng 1 lần ngoài combat rồi hồi Ether ngay nên không tính vào Combo / Chiêu nặng / Auto-Tune. Tắt chip \"Bỏ qua Wisp\" nếu muốn tính.",
+                                            );
+                                        }
                                     },
                                 );
                             });
@@ -1351,18 +1375,7 @@ impl BalancerApp {
             .filter(|m| self.state.get_item(m).selected)
             .cloned()
             .collect();
-        let combo: Vec<Mantra> = selected
-            .iter()
-            .filter(|m| self.state.get_item(m).combo)
-            .cloned()
-            .collect();
-        let active_combo: Vec<&Mantra> = if !combo.is_empty() {
-            combo.iter().collect()
-        } else {
-            selected.iter().take(4).collect()
-        };
-
-        let costs: Vec<(&Mantra, ItemState, model::CostResult)> = selected
+        let all_costs: Vec<(&Mantra, ItemState, model::CostResult)> = selected
             .iter()
             .map(|m| {
                 let it = self.state.get_item(m);
@@ -1370,6 +1383,23 @@ impl BalancerApp {
                 (m, it, c)
             })
             .collect();
+        // Combat-relevant costs (skips Wisp when ignore_wisp_ether is ON)
+        let costs: Vec<(&Mantra, ItemState, model::CostResult)> = all_costs
+            .iter()
+            .filter(|(m, _, _)| !(self.state.ignore_wisp_ether && m.mtype == "Wisp"))
+            .cloned()
+            .collect();
+        let combat_selected: Vec<Mantra> = costs.iter().map(|(m, _, _)| (*m).clone()).collect();
+        let combo: Vec<Mantra> = combat_selected
+            .iter()
+            .filter(|m| self.state.get_item(m).combo)
+            .cloned()
+            .collect();
+        let active_combo: Vec<&Mantra> = if !combo.is_empty() {
+            combo.iter().collect()
+        } else {
+            combat_selected.iter().take(4).collect()
+        };
 
         let total_cost: i32 = costs.iter().map(|(_, _, c)| c.final_cost).sum();
         let combo_cost: i32 = active_combo
@@ -1405,6 +1435,13 @@ impl BalancerApp {
                         BG_CARD,
                         "Chưa chọn Mantra",
                         "Tick chọn Mantra bên trái hoặc bấm Import .json để tự tính theo đúng build của bạn.".to_string(),
+                    )
+                } else if combat_selected.is_empty() {
+                    (
+                        TEXT_MUTED,
+                        BG_CARD,
+                        "Chỉ có Wisp (ngoài combat)",
+                        "Wisp đang được bỏ qua vì chỉ cast 1 lần ngoài combat rồi hồi Ether ngay. Chọn thêm Mantra combat/utility hoặc tắt chip \"Bỏ qua Wisp\" để tính Ether.".to_string(),
                     )
                 } else if combo_cost > max_ether
                     || heavy_count > heavy_limit + 1
@@ -1624,28 +1661,28 @@ impl BalancerApp {
                     });
                     ui.add_space(4.0);
 
-                    if selected.is_empty() {
+                    if combat_selected.is_empty() {
                         ui.label(
-                            RichText::new("Chọn ít nhất 1 Mantra bên trái để tính Ether khi feint rồi dùng lại / nối chiêu.")
+                            RichText::new("Chọn ít nhất 1 Mantra combat/utility bên trái để tính Ether khi feint rồi dùng lại / nối chiêu.")
                                 .size(11.0)
                                 .color(TEXT_DIM),
                         );
                     } else {
-                        // Default A = heaviest selected mantra
-                        if !selected.iter().any(|m| m.id == self.feint_mantra_id) {
+                        // Default A = heaviest combat/non-Wisp mantra
+                        if !combat_selected.iter().any(|m| m.id == self.feint_mantra_id) {
                             if let Some((heaviest, _, _)) = costs.iter().max_by_key(|(_, _, c)| c.final_cost) {
                                 self.feint_mantra_id = heaviest.id.clone();
                             }
                         }
-                        if !selected.iter().any(|m| m.id == self.feint_followup_id) {
-                            if let Some(other) = selected.iter().find(|m| m.id != self.feint_mantra_id) {
+                        if !combat_selected.iter().any(|m| m.id == self.feint_followup_id) {
+                            if let Some(other) = combat_selected.iter().find(|m| m.id != self.feint_mantra_id) {
                                 self.feint_followup_id = other.id.clone();
                             } else {
                                 self.feint_followup_id = self.feint_mantra_id.clone();
                             }
                         }
 
-                        let a_m = selected.iter().find(|m| m.id == self.feint_mantra_id).unwrap();
+                        let a_m = combat_selected.iter().find(|m| m.id == self.feint_mantra_id).unwrap();
                         let a_it = self.state.get_item(a_m);
                         let a_c = self.state.calc_cost(&a_it);
 
@@ -1694,7 +1731,7 @@ impl BalancerApp {
                         });
 
                         let (b_label, b_cost) = if self.feint_followup_mode == 1 {
-                            let b_m = selected.iter().find(|m| m.id == self.feint_followup_id).unwrap();
+                            let b_m = combat_selected.iter().find(|m| m.id == self.feint_followup_id).unwrap();
                             let b_c = self.state.calc_cost(&self.state.get_item(b_m)).final_cost;
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Chiêu B:").size(11.0).color(TEXT_MUTED));
@@ -1839,7 +1876,7 @@ impl BalancerApp {
 
                 // 3) Smart Tips
                 let mut tips: Vec<SmartTip> = Vec::new();
-                if !selected.is_empty() {
+                if !combat_selected.is_empty() {
                     if !self.state.neuro && costs.iter().any(|(_, _, c)| c.total_mods > 0) {
                         let save_total: f64 = costs
                             .iter()
@@ -2031,9 +2068,9 @@ impl BalancerApp {
                     }
                 }
 
-                // 4) Gem Distribution
+                // 4) Gem Distribution (always includes Wisps so you know every gem to farm)
                 let mut gem_counts: BTreeMap<String, usize> = BTreeMap::new();
-                for (_, it, _) in &costs {
+                for (_, it, _) in &all_costs {
                     let g = if it.gem.is_empty() { "None" } else { it.gem.as_str() };
                     *gem_counts.entry(g.to_string()).or_insert(0) += 1;
                 }
@@ -2087,9 +2124,9 @@ impl BalancerApp {
                     }
                 });
 
-                // 5) Materials Shopping List
+                // 5) Materials Shopping List (always includes Wisps)
                 let mut mats: BTreeMap<String, u32> = BTreeMap::new();
-                for (_, it, _) in &costs {
+                for (_, it, _) in &all_costs {
                     for (nm, &n) in &it.mods {
                         if n > 0 {
                             *mats.entry(nm.clone()).or_insert(0) += n;

@@ -194,11 +194,17 @@ pub struct BuildState {
     pub magical_resolve: bool,
     #[serde(default)]
     pub keen_recovery: bool,
+    #[serde(default = "default_true")]
+    pub ignore_wisp_ether: bool,
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
     #[serde(default)]
     pub equipment_summary: Option<crate::equipment::EquipmentSummary>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for BuildState {
@@ -222,6 +228,7 @@ impl Default for BuildState {
             deficient: false,
             magical_resolve: false,
             keen_recovery: false,
+            ignore_wisp_ether: true,
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
@@ -397,18 +404,20 @@ impl BuildState {
     pub fn auto_tune(&mut self, mantras: &[Mantra]) -> Result<i32, &'static str> {
         let selected_ids: Vec<String> = mantras
             .iter()
-            .filter(|m| self.get_item(m).selected)
+            .filter(|m| {
+                self.get_item(m).selected && !(self.ignore_wisp_ether && m.mtype == "Wisp")
+            })
             .map(|m| m.id.clone())
             .collect();
         if selected_ids.is_empty() {
-            return Err("Hãy chọn ít nhất 1 Mantra trước khi Auto-Tune!");
+            return Err("Hãy chọn ít nhất 1 Mantra combat/utility trước khi Auto-Tune!");
         }
 
         let max_ether = self.max_ether();
         let combo_budget = self.combo_budget();
         let heavy_limit = self.heavy_limit();
 
-        // 1) Support / Mobility / Wisp -> Blue Gem
+        // 1) Support / Mobility (and Wisp only if not ignored) -> Blue Gem
         for m in mantras {
             if selected_ids.contains(&m.id)
                 && matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility")
@@ -424,13 +433,13 @@ impl BuildState {
                     .iter()
                     .filter(|m| {
                         let it = self.get_item(m);
-                        it.selected && it.combo
+                        it.selected && it.combo && selected_ids.contains(&m.id)
                     })
                     .collect();
                 if c.is_empty() {
                     mantras
                         .iter()
-                        .filter(|m| self.get_item(m).selected)
+                        .filter(|m| selected_ids.contains(&m.id))
                         .take(4)
                         .collect()
                 } else {
@@ -445,7 +454,7 @@ impl BuildState {
 
             let mut heavy_list: Vec<(&Mantra, CostResult)> = mantras
                 .iter()
-                .filter(|m| self.get_item(m).selected)
+                .filter(|m| selected_ids.contains(&m.id))
                 .map(|m| {
                     let it = self.get_item(m);
                     (m, self.calc_cost(&it))
@@ -910,5 +919,22 @@ mod tests {
         // With Keen Recovery, INT >= 55: landed M1 refunds 200% -> -cost net gain
         s.int_stat = 55;
         assert_eq!(s.feint_net_cost(80, 1, true), -80);
+    }
+
+    #[test]
+    fn auto_tune_skips_wisps_when_ignored() {
+        let mantras = load_mantras();
+        let wisp = mantras.iter().find(|m| m.mtype == "Wisp").unwrap();
+        let combat = mantras.iter().find(|m| m.mtype == "Combat").unwrap();
+        let mut s = BuildState::default();
+        assert!(s.ignore_wisp_ether);
+        let wit = s.ensure_item(wisp);
+        wit.selected = true;
+        wit.gem = "Blessed".into();
+        let cit = s.ensure_item(combat);
+        cit.selected = true;
+        cit.combo = true;
+        s.auto_tune(&mantras).unwrap();
+        assert_eq!(s.get_item(wisp).gem, "Blessed");
     }
 }
