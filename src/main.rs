@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bg_media;
 mod builder_fetch;
 mod equipment;
 mod model;
+mod theme;
 mod updater;
 
 use eframe::egui::{
@@ -16,13 +18,24 @@ use model::{
     MODIFIERS, OUTFIT_OPTIONS, SPARKS,
 };
 use std::collections::BTreeMap;
+use std::cell::Cell;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use theme::{BgFit, ThemeConfig, ThemePalette, PRESETS as THEME_PRESETS};
 use updater::{ReleaseInfo, UpdateEvent, UpdateUiState, APP_VERSION, REPO_SLUG};
+
+thread_local! {
+    static ACTIVE_PAL: Cell<ThemePalette> = Cell::new(ThemeConfig::default().palette(false));
+}
+
+fn pal() -> ThemePalette {
+    ACTIVE_PAL.with(|c| c.get())
+}
 
 // Design Tokens — Abyssal Slate-Navy Dark Mode (WCAG AA >= 4.5:1 verified)
 const BG_APP: Color32 = Color32::from_rgb(10, 16, 29);         // #0A101D
@@ -214,12 +227,20 @@ struct BalancerApp {
     feint_followup_id: String,
     feint_count: u32,
     feint_land_m1: bool,
+
+    theme_cfg: ThemeConfig,
+    bg_player: bg_media::BackgroundPlayer,
+    bg_init_done: bool,
+    show_theme_modal: bool,
 }
 
 impl BalancerApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_vietnamese_fonts(&cc.egui_ctx);
-        apply_dark_theme(&cc.egui_ctx);
+        let theme_cfg = theme::load_theme();
+        let initial_pal = theme_cfg.palette(false);
+        ACTIVE_PAL.with(|c| c.set(initial_pal));
+        apply_dark_theme(&cc.egui_ctx, &initial_pal);
 
         let mantras = load_mantras();
         let mut categories = vec!["ALL".to_string()];
@@ -262,6 +283,10 @@ impl BalancerApp {
             feint_followup_id: String::new(),
             feint_count: 1,
             feint_land_m1: false,
+            theme_cfg,
+            bg_player: bg_media::BackgroundPlayer::default(),
+            bg_init_done: false,
+            show_theme_modal: false,
         }
     }
 
@@ -272,6 +297,7 @@ impl BalancerApp {
             || self.show_update_modal
             || self.show_url_modal
             || self.show_equip_modal
+            || self.show_theme_modal
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -281,6 +307,8 @@ impl BalancerApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.show_reset_confirm {
                 self.show_reset_confirm = false;
+            } else if self.show_theme_modal {
+                self.show_theme_modal = false;
             } else if self.show_equip_modal {
                 self.show_equip_modal = false;
             } else if self.show_url_modal && !self.url_loading {
@@ -570,11 +598,27 @@ impl BalancerApp {
                 }
 
                 // Secondary actions
+                let tp = pal();
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("● Theme").size(12.0).color(tp.accent))
+                            .fill(tp.accent_soft)
+                            .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.55)))
+                            .rounding(Rounding::same(6.0))
+                            .min_size(Vec2::new(0.0, 28.0)),
+                    )
+                    .on_hover_text("Tùy chỉnh màu sắc giao diện, hình nền, GIF hoặc Video")
+                    .clicked()
+                {
+                    self.bg_player.ffmpeg_available = bg_media::find_ffmpeg().is_some();
+                    self.show_theme_modal = true;
+                }
+
                 if ui
                     .add(
                         egui::Button::new(RichText::new("Presets").size(12.0).color(TEXT_MAIN))
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                            .fill(tp.bg_input)
+                            .stroke(Stroke::new(1.0_f32, tp.border_strong))
                             .rounding(Rounding::same(6.0))
                             .min_size(Vec2::new(0.0, 28.0)),
                     )
@@ -586,8 +630,8 @@ impl BalancerApp {
                 }
 
                 // Primary CTA
-                let auto_btn = egui::Button::new(rt_bold("Auto-Tune", 12.0, BG_APP))
-                    .fill(ACCENT_CYAN)
+                let auto_btn = egui::Button::new(rt_bold("Auto-Tune", 12.0, Color32::from_rgb(8, 14, 24)))
+                    .fill(tp.accent)
                     .stroke(Stroke::NONE)
                     .rounding(Rounding::same(6.0))
                     .min_size(Vec2::new(0.0, 28.0));
@@ -888,15 +932,16 @@ impl BalancerApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for c in &self.categories {
+                        let tp = pal();
                         let active = &self.category == c;
                         let label = if c == "ALL" { "Tất cả hệ" } else { c.as_str() };
                         let btn = egui::Button::new(if active {
-                            rt_bold(label, 11.5, BG_APP)
+                            rt_bold(label, 11.5, Color32::from_rgb(8, 14, 24))
                         } else {
                             RichText::new(label).size(11.5).color(TEXT_MUTED)
                         })
-                        .fill(if active { ACCENT_CYAN } else { BG_INPUT })
-                        .stroke(Stroke::new(1.0_f32, if active { ACCENT_CYAN } else { BORDER }))
+                        .fill(if active { tp.accent } else { tp.bg_input })
+                        .stroke(Stroke::new(1.0_f32, if active { tp.accent } else { tp.border }))
                         .rounding(Rounding::same(12.0));
                         if ui.add(btn).clicked() {
                             self.category = c.clone();
@@ -999,21 +1044,22 @@ impl BalancerApp {
                     let cost = self.state.calc_cost(&it);
                     let (lvl, lvl_label, pct) = CostLevel::classify(cost.final_cost, max_ether);
 
+                    let tp = pal();
                     let row_bg = if it.selected && it.combo {
-                        BG_ROW_COMBO
+                        tp.bg_row_combo
                     } else if it.selected {
-                        BG_ROW_SEL
+                        tp.bg_row_sel
                     } else if pos % 2 == 1 {
-                        BG_ROW_ALT
+                        tp.bg_row_alt
                     } else {
-                        BG_PANEL
+                        tp.bg_panel
                     };
                     let row_stroke = if it.selected && it.combo {
                         Stroke::new(1.0_f32, ACCENT_AMBER.linear_multiply(0.55))
                     } else if it.selected {
-                        Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.45))
+                        Stroke::new(1.0_f32, tp.accent.linear_multiply(0.5))
                     } else {
-                        Stroke::new(0.5_f32, BORDER.linear_multiply(0.65))
+                        Stroke::new(0.5_f32, tp.border.linear_multiply(0.7))
                     };
 
                     let frame_resp = Frame::none()
@@ -2848,6 +2894,262 @@ impl BalancerApp {
         }
     }
 
+    fn draw_theme_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_theme_modal {
+            return;
+        }
+        let mut open = true;
+        let mut dirty = false;
+        let mut pick_media = false;
+        let mut clear_media = false;
+        let mut copy_ffmpeg_cmd = false;
+
+        let win_resp = Window::new("Tùy chỉnh Giao diện & Nền (Ảnh / GIF / Video)")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(520.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(rt_bold("1. Bộ màu có sẵn", 12.0, pal().accent));
+                ui.add_space(4.0);
+                egui::Grid::new("theme_presets_grid")
+                    .num_columns(3)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        for (i, pr) in THEME_PRESETS.iter().enumerate() {
+                            let active = self.theme_cfg.preset_name == pr.name;
+                            let ac = Color32::from_rgb(pr.accent[0], pr.accent[1], pr.accent[2]);
+                            let bg = Color32::from_rgb(pr.surface[0], pr.surface[1], pr.surface[2]);
+                            let btn = egui::Button::new(rt_bold(
+                                format!("● {}", pr.name),
+                                11.0,
+                                if active { ac } else { TEXT_MAIN },
+                            ))
+                            .fill(bg)
+                            .stroke(Stroke::new(
+                                if active { 1.8_f32 } else { 1.0_f32 },
+                                if active { ac } else { pal().border_strong },
+                            ))
+                            .rounding(Rounding::same(6.0))
+                            .min_size(Vec2::new(155.0, 28.0));
+                            if ui.add(btn).clicked() {
+                                self.theme_cfg.apply_preset(pr.name);
+                                dirty = true;
+                            }
+                            if i % 3 == 2 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.label(rt_bold("2. Tùy chỉnh màu sắc chi tiết", 12.0, pal().accent));
+                ui.add_space(4.0);
+                egui::Grid::new("theme_colors_grid")
+                    .num_columns(4)
+                    .spacing([14.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Accent chính:").size(11.5).color(TEXT_MUTED));
+                        if ui.color_edit_button_srgb(&mut self.theme_cfg.accent).changed() {
+                            self.theme_cfg.preset_name = "Custom".to_string();
+                            dirty = true;
+                        }
+                        ui.label(RichText::new("Accent phụ:").size(11.5).color(TEXT_MUTED));
+                        if ui.color_edit_button_srgb(&mut self.theme_cfg.accent_alt).changed() {
+                            self.theme_cfg.preset_name = "Custom".to_string();
+                            dirty = true;
+                        }
+                        ui.end_row();
+
+                        ui.label(RichText::new("Màu nền chính:").size(11.5).color(TEXT_MUTED));
+                        if ui.color_edit_button_srgb(&mut self.theme_cfg.bg_base).changed() {
+                            self.theme_cfg.preset_name = "Custom".to_string();
+                            dirty = true;
+                        }
+                        ui.label(RichText::new("Màu thẻ (Card):").size(11.5).color(TEXT_MUTED));
+                        if ui.color_edit_button_srgb(&mut self.theme_cfg.surface).changed() {
+                            self.theme_cfg.preset_name = "Custom".to_string();
+                            dirty = true;
+                        }
+                        ui.end_row();
+                    });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.label(rt_bold("3. Hình nền / GIF động / Video", 12.0, pal().accent));
+                ui.add_space(4.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(rt_bold("Chọn Ảnh / GIF / Video", 11.5, Color32::from_rgb(8, 14, 24)))
+                                .fill(pal().accent)
+                                .rounding(Rounding::same(6.0)),
+                        )
+                        .clicked()
+                    {
+                        pick_media = true;
+                    }
+                    if self.theme_cfg.bg_media_path.is_some() {
+                        let p_lbl = if self.theme_cfg.media_paused { "Phát tiếp" } else { "Tạm dừng" };
+                        if ui.button(p_lbl).clicked() {
+                            self.theme_cfg.media_paused = !self.theme_cfg.media_paused;
+                            dirty = true;
+                        }
+                        if ui.button(RichText::new("Xóa nền").color(ACCENT_ROSE)).clicked() {
+                            clear_media = true;
+                        }
+                    }
+                });
+
+                if let Some(ref p) = self.theme_cfg.bg_media_path {
+                    let fname = Path::new(p)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(p.as_str());
+                    ui.label(
+                        RichText::new(format!("File: {}", fname))
+                            .size(11.0)
+                            .color(TEXT_MAIN),
+                    );
+                }
+                if let Some(ref st) = self.bg_player.status_msg {
+                    ui.label(
+                        RichText::new(st)
+                            .size(10.5)
+                            .color(if st.contains("Chưa có ffmpeg") || st.contains("Lỗi") || st.contains("Không") {
+                                ACCENT_AMBER
+                            } else {
+                                ACCENT_GREEN
+                            }),
+                    );
+                }
+                if !self.bg_player.ffmpeg_available {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new("Ảnh & GIF chạy thẳng. Để phát Video (.mp4/.webm/.mov/.mkv) cần ffmpeg:")
+                                .size(10.5)
+                                .color(TEXT_DIM),
+                        );
+                        if ui.small_button("Copy lệnh cài FFmpeg").clicked() {
+                            copy_ffmpeg_cmd = true;
+                        }
+                    });
+                }
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Chế độ khung:").size(11.0).color(TEXT_MUTED));
+                    if ui.selectable_value(&mut self.theme_cfg.bg_fit, BgFit::Cover, "Cover (phủ kín)").changed() {
+                        dirty = true;
+                    }
+                    if ui.selectable_value(&mut self.theme_cfg.bg_fit, BgFit::Contain, "Contain (vừa khung)").changed() {
+                        dirty = true;
+                    }
+                });
+
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Độ tối phủ nền:").size(11.0).color(TEXT_MUTED));
+                    if ui.add(Slider::new(&mut self.theme_cfg.bg_dim, 0.0..=0.90).custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as i32))).changed() {
+                        dirty = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Độ đặc thẻ (Glass):").size(11.0).color(TEXT_MUTED));
+                    if ui.add(Slider::new(&mut self.theme_cfg.panel_opacity, 0.35..=1.0).custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as i32))).changed() {
+                        dirty = true;
+                    }
+                });
+                if self.bg_player.active_kind() == Some(bg_media::MediaKind::Video) {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("FPS Video:").size(11.0).color(TEXT_MUTED));
+                        if ui.add(Slider::new(&mut self.theme_cfg.video_fps, 8..=30).suffix(" fps")).changed() {
+                            dirty = true;
+                        }
+                    });
+                }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Mặc định (Abyssal Navy)").clicked() {
+                        self.theme_cfg = ThemeConfig::default();
+                        self.bg_player.clear();
+                        dirty = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new("Tự lưu vào %AppData%\\DeepwokenEtherBalancer\\theme.json")
+                                .size(10.0)
+                                .color(TEXT_DIM),
+                        );
+                    });
+                });
+            });
+
+        if let Some(ir) = win_resp {
+            ctx.move_to_top(ir.response.layer_id);
+        }
+
+        if copy_ffmpeg_cmd {
+            ctx.copy_text("winget install Gyan.FFmpeg.Essentials".to_string());
+            self.show_toast("Đã copy: winget install Gyan.FFmpeg.Essentials");
+        }
+        if clear_media {
+            self.bg_player.clear();
+            self.theme_cfg.bg_media_path = None;
+            dirty = true;
+        }
+        if pick_media {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Chọn Ảnh, GIF động hoặc Video làm nền")
+                .add_filter(
+                    "Ảnh / GIF / Video",
+                    &["png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "webm", "mov", "mkv", "avi"],
+                )
+                .pick_file()
+            {
+                let pstr = path.to_string_lossy().to_string();
+                self.theme_cfg.media_paused = false;
+                match self.bg_player.load(
+                    ctx,
+                    &path,
+                    self.theme_cfg.bg_fit,
+                    self.theme_cfg.video_fps,
+                    false,
+                ) {
+                    Ok(()) => {
+                        self.theme_cfg.bg_media_path = Some(pstr);
+                        dirty = true;
+                    }
+                    Err(e) => {
+                        // Still remember path for video if user installs ffmpeg next
+                        if bg_media::classify_media(&path) == Some(bg_media::MediaKind::Video) {
+                            self.theme_cfg.bg_media_path = Some(pstr);
+                            dirty = true;
+                        }
+                        self.show_toast(e);
+                    }
+                }
+            }
+        }
+        if dirty {
+            self.bg_player.sync_video_settings(
+                self.theme_cfg.media_paused,
+                self.theme_cfg.bg_fit,
+                self.theme_cfg.video_fps,
+            );
+            let _ = theme::save_theme(&self.theme_cfg);
+        }
+        if !open {
+            self.show_theme_modal = false;
+        }
+    }
+
     fn draw_toast(&mut self, ctx: &egui::Context) {
         let Some((msg, until)) = self.toast.clone() else {
             return;
@@ -2875,6 +3177,38 @@ impl BalancerApp {
 
 impl eframe::App for BalancerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.bg_init_done {
+            self.bg_init_done = true;
+            if let Some(pstr) = self.theme_cfg.bg_media_path.clone() {
+                let p = Path::new(&pstr);
+                if p.is_file() {
+                    let _ = self.bg_player.load(
+                        ctx,
+                        p,
+                        self.theme_cfg.bg_fit,
+                        self.theme_cfg.video_fps,
+                        self.theme_cfg.media_paused,
+                    );
+                }
+            }
+        }
+
+        self.bg_player.sync_video_settings(
+            self.theme_cfg.media_paused,
+            self.theme_cfg.bg_fit,
+            self.theme_cfg.video_fps,
+        );
+        self.bg_player.update_and_paint(
+            ctx,
+            self.theme_cfg.media_paused,
+            self.theme_cfg.bg_fit,
+            self.theme_cfg.bg_dim,
+        );
+
+        let cur_pal = self.theme_cfg.palette(self.bg_player.has_active_media());
+        ACTIVE_PAL.with(|c| c.set(cur_pal));
+        apply_dark_theme(ctx, &cur_pal);
+
         self.poll_updater(ctx);
         self.poll_url_fetch(ctx);
         self.handle_shortcuts(ctx);
@@ -2882,8 +3216,8 @@ impl eframe::App for BalancerApp {
         egui::TopBottomPanel::top("topbar")
             .frame(
                 Frame::none()
-                    .fill(BG_PANEL)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(cur_pal.bg_panel)
+                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
                     .inner_margin(Margin::symmetric(16.0, 10.0)),
             )
             .show(ctx, |ui| self.draw_topbar(ui));
@@ -2891,8 +3225,8 @@ impl eframe::App for BalancerApp {
         egui::TopBottomPanel::top("config_strip")
             .frame(
                 Frame::none()
-                    .fill(BG_CONFIG)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(cur_pal.bg_config)
+                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
                     .inner_margin(Margin::symmetric(16.0, 8.0)),
             )
             .show(ctx, |ui| self.draw_config_strip(ui));
@@ -2904,14 +3238,14 @@ impl eframe::App for BalancerApp {
             .max_width(500.0)
             .frame(
                 Frame::none()
-                    .fill(BG_APP)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(cur_pal.bg_app)
+                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
                     .inner_margin(Margin::same(12.0)),
             )
             .show(ctx, |ui| self.draw_right_dashboard(ui));
 
         egui::CentralPanel::default()
-            .frame(Frame::none().fill(BG_APP).inner_margin(Margin::same(12.0)))
+            .frame(Frame::none().fill(cur_pal.bg_app).inner_margin(Margin::same(12.0)))
             .show(ctx, |ui| self.draw_left_panel(ui));
 
         self.draw_modal_scrim(ctx);
@@ -2921,6 +3255,7 @@ impl eframe::App for BalancerApp {
         self.draw_update_modal(ctx);
         self.draw_url_modal(ctx);
         self.draw_equip_modal(ctx);
+        self.draw_theme_modal(ctx);
         self.draw_toast(ctx);
     }
 }
@@ -3013,11 +3348,12 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
     let mut cur_row: Vec<ChipGalley> = Vec::new();
     let mut cur_w = 0.0_f32;
 
+    let tp = pal();
     for (prefix, name) in entries {
         let sep = if prefix.ends_with(' ') { "" } else { " " };
         let g_cnt = ui
             .painter()
-            .layout_no_wrap(format!("{}{}", prefix, sep), font_cnt.clone(), ACCENT_CYAN);
+            .layout_no_wrap(format!("{}{}", prefix, sep), font_cnt.clone(), tp.accent);
         let g_nm = ui
             .painter()
             .layout_no_wrap(name.clone(), font_nm.clone(), TEXT_MAIN);
@@ -3045,11 +3381,11 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
         let p = ui.painter();
         for chip in row {
             let crect = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(chip.w, chip.h));
-            p.rect_filled(crect, Rounding::same(6.0), BG_INPUT);
-            p.rect_stroke(crect, Rounding::same(6.0), Stroke::new(1.0_f32, BORDER_STRONG));
+            p.rect_filled(crect, Rounding::same(6.0), tp.bg_input);
+            p.rect_stroke(crect, Rounding::same(6.0), Stroke::new(1.0_f32, tp.border_strong));
             let cx = crect.left() + pad_x;
             let cy = crect.top() + pad_y;
-            p.galley(Pos2::new(cx, cy), Arc::clone(&chip.g_cnt), ACCENT_CYAN);
+            p.galley(Pos2::new(cx, cy), Arc::clone(&chip.g_cnt), tp.accent);
             p.galley(Pos2::new(cx + chip.g_cnt.size().x, cy), Arc::clone(&chip.g_nm), TEXT_MAIN);
             x += chip.w + gap_x;
         }
@@ -3060,17 +3396,31 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
 }
 
 fn card_frame(bg: Color32, stroke: Color32) -> Frame {
+    let tp = pal();
+    let eff_bg = if bg == BG_CARD {
+        tp.bg_card
+    } else {
+        Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), tp.bg_card.a())
+    };
+    let eff_stroke = if stroke == BORDER {
+        tp.border
+    } else if stroke == BORDER_STRONG {
+        tp.border_strong
+    } else {
+        stroke
+    };
     Frame::none()
-        .fill(bg)
-        .stroke(Stroke::new(1.0_f32, stroke))
+        .fill(eff_bg)
+        .stroke(Stroke::new(1.0_f32, eff_stroke))
         .rounding(Rounding::same(10.0))
         .inner_margin(Margin::same(12.0))
 }
 
 fn kpi_box(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
+    let tp = pal();
     Frame::none()
-        .fill(BG_INPUT)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(tp.bg_input)
+        .stroke(Stroke::new(1.0_f32, tp.border))
         .rounding(Rounding::same(7.0))
         .inner_margin(Margin::symmetric(10.0, 7.0))
         .show(ui, |ui| {
@@ -3106,15 +3456,16 @@ fn readonly_stat(ui: &mut egui::Ui, label: &str, val: String, color: Color32) {
 }
 
 fn toggle_chip(ui: &mut egui::Ui, val: &mut bool, label: &str, tip: &str) {
+    let tp = pal();
     let active = *val;
     let txt = if active { format!("● {}", label) } else { format!("○ {}", label) };
     let btn = egui::Button::new(if active {
-        rt_bold(txt, 11.0, ACCENT_CYAN)
+        rt_bold(txt, 11.0, tp.accent)
     } else {
         RichText::new(txt).size(11.0).color(TEXT_MUTED)
     })
-    .fill(if active { ACCENT_CYAN_SOFT } else { BG_INPUT })
-    .stroke(Stroke::new(1.0_f32, if active { ACCENT_CYAN } else { BORDER_STRONG }))
+    .fill(if active { tp.accent_soft } else { tp.bg_input })
+    .stroke(Stroke::new(1.0_f32, if active { tp.accent } else { tp.border_strong }))
     .rounding(Rounding::same(12.0))
     .min_size(Vec2::new(0.0, 24.0));
     if ui.add(btn).on_hover_text(tip).clicked() {
@@ -3123,10 +3474,11 @@ fn toggle_chip(ui: &mut egui::Ui, val: &mut bool, label: &str, tip: &str) {
 }
 
 fn view_tab(ui: &mut egui::Ui, cur: &mut ViewMode, target: ViewMode, label: String) {
+    let tp = pal();
     let active = *cur == target;
     let btn = egui::Button::new(rt_bold(label, 11.5, if active { Color32::WHITE } else { TEXT_MUTED }))
-        .fill(if active { ACCENT_INDIGO } else { BG_INPUT })
-        .stroke(Stroke::new(1.0_f32, if active { ACCENT_INDIGO } else { BORDER }))
+        .fill(if active { tp.accent_alt } else { tp.bg_input })
+        .stroke(Stroke::new(1.0_f32, if active { tp.accent_alt } else { tp.border }))
         .rounding(Rounding::same(6.0))
         .min_size(Vec2::new(0.0, 28.0));
     if ui.add(btn).clicked() {
@@ -3187,26 +3539,26 @@ fn install_vietnamese_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn apply_dark_theme(ctx: &egui::Context) {
+fn apply_dark_theme(ctx: &egui::Context, tp: &ThemePalette) {
     let mut style = (*ctx.style()).clone();
     style.spacing.button_padding = Vec2::new(10.0, 5.0);
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     let mut v = egui::Visuals::dark();
-    v.panel_fill = BG_APP;
-    v.window_fill = BG_PANEL;
-    v.window_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
+    v.panel_fill = tp.bg_app;
+    v.window_fill = tp.bg_panel_solid;
+    v.window_stroke = Stroke::new(1.0_f32, tp.border_strong);
     v.window_rounding = Rounding::same(10.0);
     v.override_text_color = Some(TEXT_MAIN);
-    v.widgets.noninteractive.bg_fill = BG_CARD;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    v.widgets.inactive.bg_fill = BG_INPUT;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    v.widgets.noninteractive.bg_fill = tp.bg_card;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, tp.border);
+    v.widgets.inactive.bg_fill = tp.bg_input;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, tp.border);
     v.widgets.inactive.rounding = Rounding::same(6.0);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(34, 53, 86);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_CYAN);
-    v.widgets.active.bg_fill = Color32::from_rgb(38, 63, 102);
-    v.selection.bg_fill = Color32::from_rgb(30, 82, 130);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT_CYAN);
+    v.widgets.hovered.bg_fill = tp.accent_soft;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, tp.accent);
+    v.widgets.active.bg_fill = tp.accent_soft;
+    v.selection.bg_fill = tp.accent_soft;
+    v.selection.stroke = Stroke::new(1.0_f32, tp.accent);
     style.visuals = v;
     ctx.set_style(style);
 }
