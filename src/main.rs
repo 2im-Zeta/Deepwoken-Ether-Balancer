@@ -643,10 +643,12 @@ impl BalancerApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(12.0, 6.0);
 
-            stat_drag(ui, "INT", &mut self.state.int_stat, 0..=100, 52.0);
-            stat_drag(ui, "WLP", &mut self.state.wlp_stat, 0..=100, 52.0);
-            stat_drag(ui, "Erudition", &mut self.state.erud, 0..=6, 46.0);
-            stat_drag(ui, "Equip Ether", &mut self.state.equip_ether, 0..=400, 58.0);
+            stat_drag(ui, "INT", &mut self.state.int_stat, 0..=100, 46.0);
+            stat_drag(ui, "CHA", &mut self.state.cha_stat, 0..=100, 46.0);
+            stat_drag(ui, "WLP", &mut self.state.wlp_stat, 0..=100, 46.0);
+            stat_drag(ui, "Erud", &mut self.state.erud, 0..=6, 40.0);
+            stat_drag(ui, "Equip E", &mut self.state.equip_ether, 0..=400, 50.0);
+            stat_drag(ui, "Sanity→E", &mut self.state.equip_sanity, 0..=200, 50.0);
 
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
@@ -697,7 +699,22 @@ impl BalancerApp {
                                     .suffix(" E"),
                             );
                         } else {
-                            ui.label(rt_bold(format!("{} E", max_ether), 16.0, ACCENT_CYAN));
+                            let me_exact = self.state.max_ether_exact();
+                            let me_txt = if (me_exact - me_exact.round()).abs() > 0.01 {
+                                format!("{:.1} E", me_exact)
+                            } else {
+                                format!("{} E", max_ether)
+                            };
+                            let breakdown = format!(
+                                "Chi tiết Ether (khớp deepwoken.co):\n• Base: +120\n• INT ({} × 2): +{}\n• CHA ({} × 1.5): +{:.1}\n• Erudition ({} × 25): +{}\n• Equip Ether: +{}\n• Sanity pips ({} × 1): +{}\n→ Tổng: {:.1} E",
+                                self.state.int_stat, self.state.int_stat * 2,
+                                self.state.cha_stat, self.state.cha_stat as f64 * 1.5,
+                                self.state.erud, self.state.erud * 25,
+                                self.state.equip_ether,
+                                self.state.equip_sanity, self.state.equip_sanity,
+                                me_exact
+                            );
+                            ui.label(rt_bold(me_txt, 16.0, ACCENT_CYAN)).on_hover_text(breakdown);
                         }
                     });
                 });
@@ -1015,11 +1032,13 @@ impl BalancerApp {
                                     },
                                 );
 
-                                // Mantra Name + Meta
+                                // Mantra Name + Meta (strictly clamped to 200px so Base Ether column never shifts!)
                                 ui.allocate_ui_with_layout(
                                     Vec2::new(200.0, 40.0),
                                     Layout::top_down(Align::Min),
                                     |ui| {
+                                        ui.set_width(200.0);
+                                        ui.set_max_width(200.0);
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         let name_resp = ui.add(
                                             egui::Label::new(rt_bold(
@@ -2981,8 +3000,9 @@ fn main() -> eframe::Result<()> {
             Ok((name, matched, total)) => {
                 let eq = s.equipment_summary.clone().unwrap_or_default();
                 log_line(&format!(
-                    "OK_IMPORT name=\"{}\" mantras={}/{} max_ether={} max_tempo={} neuro={} im_blue={} eq_hp={} eq_ether={} eq_phys={:.0}% eq_elem={:.0}% eq_posture={} eq_sanity={} items={} sets={:?}",
-                    name, matched, total, s.max_ether(), s.max_tempo(), s.neuro, s.im_blue,
+                    "OK_IMPORT name=\"{}\" mantras={}/{} max_ether={:.1} max_tempo={} cha={} int={} erud={} outfit_regen={} neuro={} im_blue={} eq_hp={} eq_ether={} eq_phys={:.0}% eq_elem={:.0}% eq_posture={} eq_sanity={} items={} sets={:?}",
+                    name, matched, total, s.max_ether_exact(), s.max_tempo(),
+                    s.cha_stat, s.int_stat, s.erud, s.outfit_regen, s.neuro, s.im_blue,
                     eq.total_health, eq.total_ether, eq.total_phys, eq.total_elem,
                     eq.total_posture, eq.total_sanity, eq.items.len(), eq.sets
                 ));

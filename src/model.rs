@@ -88,7 +88,7 @@ pub const OUTFIT_OPTIONS: &[(&str, i32)] = &[
     ("Khác / +0%", 0),
     ("Ignition Deepdelver (+20%)", 20),
     ("Khác (+35%)", 35),
-    ("Black Diver (+50%)", 50),
+    ("Prophet's Cloak / Black Diver (+50%)", 50),
     ("Cindergarb / Icebringer's (+75%)", 75),
     ("Cao (+100%)", 100),
 ];
@@ -96,7 +96,7 @@ pub const OUTFIT_OPTIONS: &[(&str, i32)] = &[
 fn outfit_regen_by_name(name: &str) -> i32 {
     match name {
         "Cindergarb" | "Icebringer's Vestments" => 75,
-        "Black Diver" => 50,
+        "Black Diver" | "Prophet's Cloak" => 50,
         "Ignition Deepdelver" => 20,
         _ => 0,
     }
@@ -172,9 +172,13 @@ pub enum ViewMode {
 pub struct BuildState {
     pub build_name: String,
     pub int_stat: i32,
+    #[serde(default)]
+    pub cha_stat: i32,
     pub wlp_stat: i32,
     pub erud: i32,
     pub equip_ether: i32,
+    #[serde(default)]
+    pub equip_sanity: i32,
     pub outfit_regen: i32,
     pub manual_ether: bool,
     pub manual_max_ether: i32,
@@ -194,9 +198,11 @@ impl Default for BuildState {
         Self {
             build_name: String::new(),
             int_stat: 0,
+            cha_stat: 0,
             wlp_stat: 0,
             erud: 3,
             equip_ether: 60,
+            equip_sanity: 0,
             outfit_regen: 0,
             manual_ether: false,
             manual_max_ether: 350,
@@ -212,11 +218,21 @@ impl Default for BuildState {
 }
 
 impl BuildState {
-    pub fn max_ether(&self) -> i32 {
+    pub fn max_ether_exact(&self) -> f64 {
         if self.manual_ether {
-            return self.manual_max_ether.max(100);
+            return self.manual_max_ether.max(100) as f64;
         }
-        (120 + self.int_stat * 2 + self.erud * 25 + self.equip_ether).max(100)
+        (120.0
+            + self.int_stat as f64 * 2.0
+            + self.cha_stat as f64 * 1.5
+            + self.erud as f64 * 25.0
+            + self.equip_ether as f64
+            + self.equip_sanity as f64)
+            .max(100.0)
+    }
+
+    pub fn max_ether(&self) -> i32 {
+        self.max_ether_exact().round() as i32
     }
 
     pub fn max_tempo(&self) -> i32 {
@@ -472,6 +488,7 @@ impl BuildState {
         };
 
         self.int_stat = num("/attributes/base/Intelligence");
+        self.cha_stat = num("/attributes/base/Charisma");
         self.wlp_stat = num("/attributes/base/Willpower");
         self.erud = num("/stats/traits/Erudition");
 
@@ -483,6 +500,7 @@ impl BuildState {
 
         let eq_sum = crate::equipment::summarize_build_equipment(&obj);
         self.equip_ether = eq_sum.total_ether;
+        self.equip_sanity = eq_sum.total_sanity;
         self.manual_ether = false;
         self.im_blue = eq_sum.has_bluestone_boots;
         self.equipment_summary = Some(eq_sum);
@@ -755,5 +773,20 @@ mod tests {
         let eq = s.equipment_summary.as_ref().unwrap();
         assert_eq!(eq.total_ether, 12);
         assert_eq!(eq.total_health, 3);
+    }
+
+    #[test]
+    fn max_ether_includes_charisma_and_sanity_pips() {
+        let mut s = BuildState::default();
+        s.int_stat = 0;
+        s.cha_stat = 35;
+        s.erud = 3;
+        s.equip_ether = 55;
+        s.equip_sanity = 12;
+        s.wlp_stat = 25;
+        // 120 + 52.5 + 75 + 55 + 12 = 314.5 (matches deepwoken.co G7VNrFHX exactly!)
+        assert!((s.max_ether_exact() - 314.5).abs() < 1e-6);
+        assert_eq!(s.max_ether(), 315);
+        assert_eq!(s.max_tempo(), 148);
     }
 }
