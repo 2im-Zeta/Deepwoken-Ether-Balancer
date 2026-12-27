@@ -2517,8 +2517,16 @@ impl BalancerApp {
         if let Some(i) = load_idx {
             let p = self.presets[i].clone();
             self.state = p.state;
+            let synced = self.state.sync_base_ether_if_outdated(&self.mantras);
             self.show_presets = false;
-            self.show_toast(format!("Đã mở preset \"{}\"", p.name));
+            if synced > 0 {
+                self.show_toast(format!(
+                    "Đã mở preset \"{}\" (đồng bộ {} chiêu theo Wiki)",
+                    p.name, synced
+                ));
+            } else {
+                self.show_toast(format!("Đã mở preset \"{}\"", p.name));
+            }
             return;
         }
         if let Some(i) = del_idx {
@@ -3616,7 +3624,7 @@ fn run_cli_test() -> i32 {
     let c2 = s.calc_cost(&it).final_cost;
     s.im_blue = true;
     let c3 = s.calc_cost(&it).final_cost;
-    if (c1, c2, c3) != (98, 84, 62) {
+    if (c1, c2, c3) != (105, 92, 67) {
         log_line(&format!("FAIL:math {} {} {}", c1, c2, c3));
         return 1;
     }

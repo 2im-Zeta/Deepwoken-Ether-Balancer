@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 pub const MANTRAS_RAW: &str = include_str!("../data/mantras.json");
+pub const CURRENT_DATA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct ModifierDef {
@@ -196,6 +197,8 @@ pub struct BuildState {
     pub keen_recovery: bool,
     #[serde(default = "default_true")]
     pub ignore_wisp_ether: bool,
+    #[serde(default)]
+    pub data_version: u32,
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
@@ -229,6 +232,7 @@ impl Default for BuildState {
             magical_resolve: false,
             keen_recovery: false,
             ignore_wisp_ether: true,
+            data_version: CURRENT_DATA_VERSION,
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
@@ -239,6 +243,23 @@ impl Default for BuildState {
 impl BuildState {
     pub fn selected_mantra_count(&self) -> usize {
         self.items.values().filter(|it| it.selected).count()
+    }
+
+    pub fn sync_base_ether_if_outdated(&mut self, mantras: &[Mantra]) -> usize {
+        if self.data_version >= CURRENT_DATA_VERSION {
+            return 0;
+        }
+        let mut updated = 0usize;
+        for m in mantras {
+            if let Some(it) = self.items.get_mut(&m.id) {
+                if it.base_ether != m.base_ether {
+                    it.base_ether = m.base_ether;
+                    updated += 1;
+                }
+            }
+        }
+        self.data_version = CURRENT_DATA_VERSION;
+        updated
     }
 
     pub fn devastating_bonus(&self) -> i32 {
@@ -804,19 +825,20 @@ mod tests {
         it.mods.insert("Stratus Stone".into(), 3);
         it.mods.insert("Cloud Stone".into(), 3);
         it.gem = "Blue".into();
-        // base 40 + (3*10 + 3*20) = 130 * 0.75 = 97.5 -> 98
-        assert_eq!(s.calc_cost(&it).final_cost, 98);
+        // base 50 + (3*10 + 3*20) = 140 * 0.75 = 105
+        assert_eq!(s.calc_cost(&it).final_cost, 105);
         s.neuro = true;
-        // 40 + 90*0.8 = 112 * 0.75 = 84
-        assert_eq!(s.calc_cost(&it).final_cost, 84);
+        // 50 + 90*0.8 = 122 * 0.75 = 91.5 -> 92
+        assert_eq!(s.calc_cost(&it).final_cost, 92);
         s.im_blue = true;
-        // 112 * 0.55 = 61.6 -> 62
-        assert_eq!(s.calc_cost(&it).final_cost, 62);
+        // 122 * 0.55 = 67.1 -> 67
+        assert_eq!(s.calc_cost(&it).final_cost, 67);
 
         let arc = mantras.iter().find(|m| m.name == "Arc Suit").unwrap();
         let arc_it = ItemState::from_mantra(arc);
         s.im_blue = false;
-        assert_eq!(s.calc_cost(&arc_it).final_cost, 135);
+        // base 50 + (3*10 + 6*20)*0.8 = 170 * 0.75 = 127.5 -> 128
+        assert_eq!(s.calc_cost(&arc_it).final_cost, 128);
     }
 
     #[test]
@@ -936,5 +958,34 @@ mod tests {
         cit.combo = true;
         s.auto_tune(&mantras).unwrap();
         assert_eq!(s.get_item(wisp).gem, "Blessed");
+    }
+
+    #[test]
+    fn gale_lunge_and_migration_match_wiki() {
+        let mantras = load_mantras();
+        let gale = mantras.iter().find(|m| m.name == "Gale Lunge").unwrap();
+        let shadow = mantras.iter().find(|m| m.name == "Shadow Eruption").unwrap();
+        let whirl = mantras.iter().find(|m| m.name == "Champion's Whirlthrow").unwrap();
+        let twister = mantras.iter().find(|m| m.name == "Twister Kicks").unwrap();
+        assert_eq!(gale.base_ether, 65);
+        assert_eq!(shadow.base_ether, 65);
+        assert_eq!(whirl.base_ether, 85);
+        assert_eq!(twister.base_ether, 60);
+
+        // Simulate old preset saved with data_version = 0 and stale base_ether = 40
+        let mut old = BuildState::default();
+        old.data_version = 0;
+        let mut it = ItemState::from_mantra(gale);
+        it.selected = true;
+        it.base_ether = 40;
+        old.items.insert(gale.id.clone(), it);
+        let changed = old.sync_base_ether_if_outdated(&mantras);
+        assert_eq!(changed, 1);
+        assert_eq!(old.get_item(gale).base_ether, 65);
+        assert_eq!(old.data_version, CURRENT_DATA_VERSION);
+        // Second call must not overwrite manual edits once migrated
+        old.items.get_mut(&gale.id).unwrap().base_ether = 70;
+        assert_eq!(old.sync_base_ether_if_outdated(&mantras), 0);
+        assert_eq!(old.get_item(gale).base_ether, 70);
     }
 }
