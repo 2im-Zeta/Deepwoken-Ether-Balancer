@@ -1,3 +1,4 @@
+pub mod compare;
 pub mod mantras;
 pub mod setup;
 pub mod simulator;

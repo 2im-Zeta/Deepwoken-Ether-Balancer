@@ -83,7 +83,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                 );
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 if ui
                                     .add(
                                         egui::Button::new(rt_bold("Lưu Preset", 11.5, Color32::from_rgb(16, 19, 26)))
@@ -104,7 +104,69 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                 }
                                 if ui
                                     .add(
-                                        egui::Button::new(RichText::new("Copy tóm tắt build").size(11.5).color(TEXT_MAIN))
+                                        egui::Button::new(rt_bold("Xuất ảnh PNG", 11.5, tp.accent))
+                                            .fill(tp.accent_soft)
+                                            .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.5)))
+                                            .rounding(Rounding::same(6.0))
+                                            .min_size(Vec2::new(0.0, 28.0)),
+                                    )
+                                    .on_hover_text("Lưu thẻ ảnh Tổng kết Build (1200×760 PNG) để gửi lên Discord")
+                                    .clicked()
+                                {
+                                    let slug: String = if app.state.build_name.trim().is_empty() {
+                                        "deepwoken_build".to_string()
+                                    } else {
+                                        app.state
+                                            .build_name
+                                            .trim()
+                                            .chars()
+                                            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                                            .collect()
+                                    };
+                                    if let Some(save_path) = rfd::FileDialog::new()
+                                        .set_title("Xuất thẻ ảnh Tổng kết Build (PNG)")
+                                        .set_file_name(format!("{}_summary.png", slug))
+                                        .add_filter("PNG Image", &["png"])
+                                        .save_file()
+                                    {
+                                        match crate::card_export::save_summary_card_png(
+                                            &save_path,
+                                            &app.state,
+                                            m,
+                                            &def,
+                                            APP_VERSION,
+                                        ) {
+                                            Ok(()) => app.show_toast(format!(
+                                                "Đã xuất ảnh: {}",
+                                                save_path.file_name().unwrap_or_default().to_string_lossy()
+                                            )),
+                                            Err(e) => app.show_toast(e),
+                                        }
+                                    }
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new("So sánh A vs B").size(11.5).color(TEXT_MAIN))
+                                            .fill(tp.bg_input)
+                                            .stroke(Stroke::new(1.0_f32, tp.border))
+                                            .rounding(Rounding::same(6.0))
+                                            .min_size(Vec2::new(0.0, 28.0)),
+                                    )
+                                    .on_hover_text("So sánh chỉ số & Mantra giữa 2 build / preset")
+                                    .clicked()
+                                {
+                                    let (list, warn) = load_presets_checked();
+                                    app.presets = list;
+                                    if warn.is_some() {
+                                        app.presets_warning = warn;
+                                    }
+                                    app.compare_a_idx = 0;
+                                    app.compare_b_idx = if !app.presets.is_empty() { 1 } else { 0 };
+                                    app.show_compare_modal = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new("Copy text").size(11.5).color(TEXT_MAIN))
                                             .fill(tp.bg_input)
                                             .stroke(Stroke::new(1.0_f32, tp.border))
                                             .rounding(Rounding::same(6.0))
@@ -292,11 +354,17 @@ fn draw_health_card(app: &BalancerApp, ui: &mut egui::Ui, def: &model::Defensive
                 TEXT_DIM,
             );
         } else {
+            breakdown_line(
+                ui,
+                format!("Talents ({} mục)", def.talent_hp_items.len()),
+                fmt_signed_f64(def.talent_hp_total, false),
+                ACCENT_GREEN,
+            );
             for (tname, val) in &def.talent_hp_items {
                 let col = if *val >= 0.0 { ACCENT_GREEN } else { ACCENT_ROSE };
                 breakdown_line(
                     ui,
-                    format!("Talent · {}", tname),
+                    format!("  · {}", tname),
                     fmt_signed_f64(*val, false),
                     col,
                 );
@@ -346,11 +414,17 @@ fn draw_posture_card(app: &BalancerApp, ui: &mut egui::Ui, def: &model::Defensiv
                 TEXT_DIM,
             );
         } else {
+            breakdown_line(
+                ui,
+                format!("Talents ({} mục)", def.talent_posture_items.len()),
+                fmt_signed_f64(def.talent_posture_total, false),
+                ACCENT_GREEN,
+            );
             for (tname, val) in &def.talent_posture_items {
                 let col = if *val >= 0.0 { ACCENT_GREEN } else { ACCENT_ROSE };
                 breakdown_line(
                     ui,
-                    format!("Talent · {}", tname),
+                    format!("  · {}", tname),
                     fmt_signed_f64(*val, false),
                     col,
                 );

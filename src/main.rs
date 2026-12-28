@@ -2,6 +2,7 @@
 
 mod bg_media;
 mod builder_fetch;
+mod card_export;
 mod equipment;
 mod model;
 mod theme;
@@ -223,6 +224,9 @@ struct BalancerApp {
     url_rx: Option<Receiver<Result<String, String>>>,
     show_equip_modal: bool,
     selected_equip_idx: usize,
+    show_compare_modal: bool,
+    compare_a_idx: usize,
+    compare_b_idx: usize,
 
     feint_mantra_id: String,
     feint_followup_mode: u8, // 0 = same (A -> A), 1 = other (A -> B), 2 = full combo
@@ -285,6 +289,9 @@ impl BalancerApp {
             url_rx: None,
             show_equip_modal: false,
             selected_equip_idx: 0,
+            show_compare_modal: false,
+            compare_a_idx: 0,
+            compare_b_idx: 1,
             feint_mantra_id: String::new(),
             feint_followup_mode: 0,
             feint_followup_id: String::new(),
@@ -304,6 +311,7 @@ impl BalancerApp {
             || self.show_update_modal
             || self.show_url_modal
             || self.show_equip_modal
+            || self.show_compare_modal
             || self.show_theme_modal
     }
 
@@ -317,6 +325,8 @@ impl BalancerApp {
                 self.show_reset_confirm = false;
             } else if self.show_theme_modal {
                 self.show_theme_modal = false;
+            } else if self.show_compare_modal {
+                self.show_compare_modal = false;
             } else if self.show_equip_modal {
                 self.show_equip_modal = false;
             } else if self.show_url_modal && !self.url_loading {
@@ -1519,6 +1529,7 @@ impl eframe::App for BalancerApp {
         self.draw_modal_scrim(ctx);
         self.draw_mod_modal(ctx);
         self.draw_presets_modal(ctx);
+        ui::compare::draw_modal(self, ctx);
         self.draw_reset_modal(ctx);
         self.draw_update_modal(ctx);
         self.draw_url_modal(ctx);

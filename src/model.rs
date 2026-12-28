@@ -1719,8 +1719,9 @@ mod tests {
         s.equipment_summary = Some(eq);
 
         let d = s.defensive_breakdown();
-        // HP: 220 + 80 + 25 + 60 + 116 + 10 (Exo +5, To The Finish +5) = 511
-        assert_eq!(d.total_hp, 511);
+        // HP: 220 + 80 + 25 + 60 + 116 + 5 (Exoskeleton non-VOI is +0 HP, To The Finish +5) = 506
+        assert_eq!(d.total_hp, 506);
+        assert_eq!(d.talent_hp_total, 5.0);
         // Posture: 20 + 4.5 + 2 (Unwavering Resolve) = 26.5
         assert!((d.total_posture - 26.5).abs() < 1e-6);
         // vs Physical: 1 - 0.75 * 0.72 * 0.90 = 51.4%
