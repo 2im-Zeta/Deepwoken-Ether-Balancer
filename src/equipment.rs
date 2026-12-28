@@ -40,6 +40,17 @@ pub struct StatEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RolledPip {
+    pub rarity: String,
+    pub stat: String,
+    pub value: f32,
+    pub percentage: bool,
+    #[serde(default)]
+    pub is_bundled_sanity: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EquippedItemSummary {
     pub slot: String,
     pub name: String,
@@ -50,6 +61,14 @@ pub struct EquippedItemSummary {
     pub innate_talents: Vec<String>,
     pub pips_summary: Vec<String>,
     pub stats: Vec<StatEntry>,
+    #[serde(default)]
+    pub innate_stats: Vec<StatEntry>,
+    #[serde(default)]
+    pub rolled_pips: Vec<RolledPip>,
+    #[serde(default)]
+    pub star_hp_bonus: i32,
+    #[serde(default)]
+    pub drowned_bonus: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -245,9 +264,13 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
 
         let db_match = db.iter().find(|d| d.name.eq_ignore_ascii_case(name));
         let mut item_stats: BTreeMap<String, StatEntry> = BTreeMap::new();
+        let mut item_innate_stats: BTreeMap<String, StatEntry> = BTreeMap::new();
         let mut item_talents: Vec<String> = Vec::new();
+        let mut rolled_pips: Vec<RolledPip> = Vec::new();
         let mut rarity = String::new();
         let mut set_name = String::new();
+        let mut star_hp_bonus = 0i32;
+        let mut drowned_bonus = false;
 
         if let Some(dm) = db_match {
             rarity = dm.rarity.clone();
@@ -256,6 +279,7 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
                 *set_counts.entry(set_name.clone()).or_insert(0) += 1;
             }
             for st in &dm.innate_stats {
+                add_stat(&mut item_innate_stats, &st.stat, st.value, st.percentage);
                 add_stat(&mut item_stats, &st.stat, st.value, st.percentage);
                 add_stat(&mut summary.totals, &st.stat, st.value, st.percentage);
             }
@@ -269,12 +293,14 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
 
         // Quality stars bonus on Head / Arms / Legs (+1 HP per star, matching deepwoken.co)
         if matches!(slot.to_ascii_lowercase().as_str(), "head" | "arms" | "legs") && stars > 0 {
+            star_hp_bonus = stars as i32;
             add_stat(&mut item_stats, "Health", stars as f32, false);
             add_stat(&mut summary.totals, "Health", stars as f32, false);
         }
 
         // Drowned enchant bonus
         if enchant.to_ascii_lowercase().contains("drowned") {
+            drowned_bonus = true;
             add_stat(&mut item_stats, "Health", 10.0, false);
             add_stat(&mut summary.totals, "Health", 10.0, false);
             add_stat(&mut item_stats, "Ether", 10.0, false);
@@ -297,6 +323,13 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
                 }
                 let (val, is_pct) = pip_value(slot, pr, ps);
                 let (norm_name, _) = normalize_stat_name(ps);
+                rolled_pips.push(RolledPip {
+                    rarity: pr.to_string(),
+                    stat: norm_name.clone(),
+                    value: val,
+                    percentage: is_pct,
+                    is_bundled_sanity: norm_name == "Sanity",
+                });
                 if norm_name == "Anchor" {
                     add_stat(&mut item_stats, "Health", 3.0, false);
                     add_stat(&mut summary.totals, "Health", 3.0, false);
@@ -339,6 +372,10 @@ pub fn summarize_build_equipment(obj: &Value) -> EquipmentSummary {
             innate_talents: item_talents,
             pips_summary,
             stats: item_stats.into_values().collect(),
+            innate_stats: item_innate_stats.into_values().collect(),
+            rolled_pips,
+            star_hp_bonus,
+            drowned_bonus,
         });
     };
 

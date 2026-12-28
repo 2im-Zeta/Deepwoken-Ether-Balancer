@@ -222,6 +222,7 @@ struct BalancerApp {
     url_error: Option<String>,
     url_rx: Option<Receiver<Result<String, String>>>,
     show_equip_modal: bool,
+    selected_equip_idx: usize,
 
     feint_mantra_id: String,
     feint_followup_mode: u8, // 0 = same (A -> A), 1 = other (A -> B), 2 = full combo
@@ -283,6 +284,7 @@ impl BalancerApp {
             url_error: None,
             url_rx: None,
             show_equip_modal: false,
+            selected_equip_idx: 0,
             feint_mantra_id: String::new(),
             feint_followup_mode: 0,
             feint_followup_id: String::new(),
@@ -1100,19 +1102,20 @@ impl BalancerApp {
             return;
         };
         let mut open = true;
-        let win_resp = Window::new("Chi tiết chỉ số Equipment")
+        let win_resp = Window::new("Equipment — Wiki Inspector")
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(640.0)
+            .default_width(860.0)
             .open(&mut open)
             .show(ctx, |ui| {
+                ui.set_width(832.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(rt_bold(format!("Tổng: {} món", eq_sum.items.len()), 12.0, ACCENT_CYAN));
+                    ui.label(rt_bold(format!("Tổng: {} món", eq_sum.items.len()), 12.0, pal().accent));
                     ui.label(RichText::new("•").color(TEXT_DIM));
                     ui.label(rt_bold(format!("HP +{}", eq_sum.total_health), 12.0, ACCENT_GREEN));
                     ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("Ether +{}", eq_sum.total_ether), 12.0, ACCENT_CYAN));
+                    ui.label(rt_bold(format!("Ether +{}", eq_sum.total_ether), 12.0, pal().accent));
                     ui.label(RichText::new("•").color(TEXT_DIM));
                     ui.label(rt_bold(format!("Phys +{:.0}%", eq_sum.total_phys), 12.0, ACCENT_AMBER));
                     ui.label(RichText::new("•").color(TEXT_DIM));
@@ -1126,60 +1129,13 @@ impl BalancerApp {
                 });
                 ui.separator();
 
-                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    for item in &eq_sum.items {
-                        Frame::none()
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .rounding(Rounding::same(6.0))
-                            .inner_margin(Margin::symmetric(10.0, 7.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(rt_bold(&item.slot, 11.0, ACCENT_CYAN));
-                                    ui.label(rt_bold(&item.name, 12.0, TEXT_MAIN));
-                                    if item.stars > 0 {
-                                        ui.label(RichText::new(format!("({} sao)", item.stars)).size(10.5).color(ACCENT_AMBER));
-                                    }
-                                    if !item.enchant.is_empty() && item.enchant != "None" {
-                                        ui.label(rt_bold(format!("[{}]", item.enchant), 10.5, ACCENT_INDIGO));
-                                    }
-                                    if !item.set_name.is_empty() {
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            ui.label(RichText::new(format!("Set: {}", item.set_name)).size(10.0).color(TEXT_MUTED));
-                                        });
-                                    }
-                                });
-                                if !item.pips_summary.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!("Pips: {}", item.pips_summary.join("  •  ")))
-                                            .size(10.5)
-                                            .color(TEXT_MUTED),
-                                    );
-                                }
-                                if !item.innate_talents.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!("Talent: {}", item.innate_talents.join(", ")))
-                                            .size(10.5)
-                                            .color(ACCENT_GREEN),
-                                    );
-                                }
-                                if !item.stats.is_empty() {
-                                    let st_str = item
-                                        .stats
-                                        .iter()
-                                        .map(equipment::format_stat_short)
-                                        .collect::<Vec<_>>()
-                                        .join("  •  ");
-                                    ui.label(rt_bold(format!("Cộng: {}", st_str), 10.5, TEXT_MAIN));
-                                }
-                            });
-                        ui.add_space(5.0);
-                    }
+                ScrollArea::vertical().id_salt("equip_modal_scroll").max_height(500.0).show(ui, |ui| {
+                    ui::draw_equipment_wiki_browser(ui, &eq_sum, &mut self.selected_equip_idx, "modal");
                 });
 
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Lưu ý: Chỉ số đồ tính theo DB deepwoken.co (innate + pips + Drowned). Một số pip hiếm có thể chênh ±1 so với roll thực tế trong game.")
+                    RichText::new("Lưu ý: Chỉ số đồ tính theo DB deepwoken.co (innate + pips + Quality Stars + Drowned). Một số pip hiếm có thể chênh ±1 so với roll thực tế trong game.")
                         .size(10.0)
                         .color(TEXT_DIM),
                 );

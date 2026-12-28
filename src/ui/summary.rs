@@ -148,6 +148,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
 
                     if !combo_rows.is_empty() {
                         card_frame(BG_CARD, ACCENT_AMBER.linear_multiply(0.45)).show(ui, |ui| {
+                            ui.set_width((ui.available_width()).max(240.0));
                             ui.spacing_mut().item_spacing.y = 6.0;
                             ui.horizontal(|ui| {
                                 ui.label(rt_bold(format!("Combo chính ({} chiêu)", combo_rows.len()), 13.0, ACCENT_AMBER));
@@ -155,8 +156,9 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                     ui.label(rt_bold(format!("Tổng: {} / {} E", m.combo_cost, m.combo_budget), 12.0, TEXT_MAIN));
                                 });
                             });
+                            let row_w = ui.available_width();
                             for &(mm, it, c) in &combo_rows {
-                                if draw_summary_row(app, ui, mm, it, c, m.max_ether) {
+                                if draw_summary_row(app, ui, mm, it, c, m.max_ether, row_w) {
                                     open_mod_for = Some(mm.clone());
                                 }
                             }
@@ -165,10 +167,12 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
 
                     if !other_rows.is_empty() {
                         card_frame(BG_CARD, BORDER).show(ui, |ui| {
+                            ui.set_width((ui.available_width()).max(240.0));
                             ui.spacing_mut().item_spacing.y = 6.0;
                             ui.label(rt_bold(format!("Mantra còn lại trong Build ({} chiêu)", other_rows.len()), 13.0, TEXT_MAIN));
+                            let row_w = ui.available_width();
                             for &(mm, it, c) in &other_rows {
-                                if draw_summary_row(app, ui, mm, it, c, m.max_ether) {
+                                if draw_summary_row(app, ui, mm, it, c, m.max_ether, row_w) {
                                     open_mod_for = Some(mm.clone());
                                 }
                             }
@@ -201,7 +205,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         draw_equipment_card(app, ui);
                     }
 
-                    ui.add_space(12.0);
+                    ui.add_space(28.0);
                 });
             });
         });
@@ -218,6 +222,7 @@ fn draw_summary_row(
     it: &ItemState,
     c: &model::CostResult,
     max_ether: i32,
+    row_w: f32,
 ) -> bool {
     let tp = pal();
     let (lvl, lvl_label, pct) = CostLevel::classify(c.final_cost, max_ether);
@@ -245,22 +250,35 @@ fn draw_summary_row(
     let mods_text = if parts.is_empty() { "Không mod".to_string() } else { parts.join(" • ") };
     let gd = gem_def(&it.gem);
 
+    // Deterministic column math so EVERY row aligns strictly within row_w with zero clipping!
+    let inner_pad = 12.0;
+    let inner_w = (row_w - inner_pad * 2.0 - 2.0).max(460.0);
+    let gap = 10.0;
+    let col_name = (inner_w * 0.24).clamp(160.0, 230.0);
+    let col_gem = 96.0;
+    let col_cost = 122.0;
+    let col_edit = 44.0;
+    let col_mod = (inner_w - col_name - col_gem - col_cost - col_edit - gap * 4.0).max(90.0);
+
     let mut clicked_edit = false;
     Frame::none()
         .fill(tp.bg_input)
         .stroke(Stroke::new(1.0_f32, tp.border))
         .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::symmetric(12.0, 8.0))
+        .inner_margin(Margin::symmetric(inner_pad, 8.0))
         .show(ui, |ui| {
+            ui.set_width(inner_w);
+            ui.set_max_width(inner_w);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.spacing_mut().item_spacing.x = gap;
 
-                // Name + category
+                // 1) Name + category
                 ui.allocate_ui_with_layout(
-                    Vec2::new(210.0, 32.0),
+                    Vec2::new(col_name, 34.0),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        ui.set_width(210.0);
+                        ui.set_width(col_name);
+                        ui.set_max_width(col_name);
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.add(egui::Label::new(rt_bold(&mm.name, 12.5, TEXT_MAIN)).truncate());
                         ui.add(
@@ -274,43 +292,81 @@ fn draw_summary_row(
                     },
                 );
 
-                // Mods summary
-                let mw = (ui.available_width() - 230.0).max(110.0);
-                ui.add_sized(
-                    [mw, 28.0],
-                    egui::Label::new(RichText::new(mods_text).size(11.0).color(TEXT_MUTED)).truncate(),
+                // 2) Mods summary (strictly bounded)
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_mod, 30.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(col_mod);
+                        ui.set_max_width(col_mod);
+                        ui.add(
+                            egui::Label::new(RichText::new(&mods_text).size(11.0).color(TEXT_MUTED))
+                                .truncate(),
+                        )
+                        .on_hover_text(&mods_text);
+                    },
                 );
 
-                // Gem badge
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let (dr, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
-                    paint_icon(ui.painter(), dr, IconKind::Diamond, rgb(gd.color));
-                    ui.add_sized(
-                        [76.0, 18.0],
-                        egui::Label::new(rt_bold(if it.gem == "None" { "—" } else { &it.gem }, 11.0, rgb(gd.fg))).truncate(),
-                    );
-                });
+                // 3) Gem badge (fixed width)
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_gem, 28.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(col_gem);
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        let (dr, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
+                        paint_icon(ui.painter(), dr, IconKind::Diamond, rgb(gd.color));
+                        ui.add(
+                            egui::Label::new(rt_bold(
+                                if it.gem == "None" { "—" } else { &it.gem },
+                                11.0,
+                                rgb(gd.fg),
+                            ))
+                            .truncate(),
+                        );
+                    },
+                );
 
-                // Cost badge
-                Frame::none()
-                    .fill(bg)
-                    .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.45)))
-                    .rounding(Rounding::same(5.0))
-                    .inner_margin(Margin::symmetric(8.0, 3.0))
-                    .show(ui, |ui| {
-                        let txt = if is_wisp_ignored {
-                            format!("{} E • Wisp", c.final_cost)
-                        } else {
-                            format!("{} E • {} {}%", c.final_cost, lvl_label, (pct * 100.0).round() as i32)
-                        };
-                        ui.label(rt_bold(txt, 10.5, fg));
-                    });
+                // 4) Cost badge (fixed width so right edge never jumps)
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_cost, 28.0),
+                    Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        Frame::none()
+                            .fill(bg)
+                            .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.45)))
+                            .rounding(Rounding::same(5.0))
+                            .inner_margin(Margin::symmetric(6.0, 4.0))
+                            .show(ui, |ui| {
+                                let txt = if is_wisp_ignored {
+                                    format!("{} E • Wisp", c.final_cost)
+                                } else {
+                                    format!("{} E • {} {}%", c.final_cost, lvl_label, (pct * 100.0).round() as i32)
+                                };
+                                ui.label(rt_bold(txt, 10.5, fg));
+                            });
+                    },
+                );
 
-                // Quick edit mods button
-                if ui.small_button(RichText::new("Sửa").size(10.5).color(tp.accent)).clicked() {
-                    clicked_edit = true;
-                }
+                // 5) Quick edit mods button (fixed width)
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_edit, 28.0),
+                    Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        if ui
+                            .add_sized(
+                                [col_edit, 24.0],
+                                egui::Button::new(RichText::new("Sửa").size(10.5).color(tp.accent))
+                                    .fill(tp.bg_card)
+                                    .stroke(Stroke::new(1.0_f32, tp.border_strong))
+                                    .rounding(Rounding::same(5.0)),
+                            )
+                            .clicked()
+                        {
+                            clicked_edit = true;
+                        }
+                    },
+                );
             });
         });
 

@@ -210,6 +210,7 @@ pub struct ThemePalette {
     pub border_strong: Color32,
     pub accent: Color32,
     pub accent_soft: Color32,
+    #[allow(dead_code)]
     pub accent_alt: Color32,
 }
 
