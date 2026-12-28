@@ -18,33 +18,15 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     ui.set_width(max_w);
                     ui.spacing_mut().item_spacing.y = 14.0;
 
-                    // Quick heading + Link Builder shortcut
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(rt_bold("Thiết lập Build & Chỉ số", 16.0, TEXT_MAIN));
-                            ui.label(
-                                RichText::new("Nhập chỉ số nhân vật và điều kiện combat để hệ thống tự tính Max Ether, Tempo và giới hạn Modifier.")
-                                    .size(11.5)
-                                    .color(TEXT_MUTED),
-                            );
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(rt_bold("Link Builder", 11.5, tp.accent))
-                                        .fill(tp.accent_soft)
-                                        .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.5)))
-                                        .rounding(Rounding::same(6.0))
-                                        .min_size(Vec2::new(0.0, 30.0)),
-                                )
-                                .on_hover_text("Nhập build trực tiếp từ https://deepwoken.co/builder?id=...")
-                                .clicked()
-                            {
-                                app.url_error = None;
-                                app.show_url_modal = true;
-                            }
-                        });
+                    // Section heading
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(rt_bold("Thiết lập Build & Chỉ số", 16.0, TEXT_MAIN));
+                        ui.label(
+                            RichText::new("Nhập chỉ số nhân vật và điều kiện combat để hệ thống tự tính Max Ether, Tempo và giới hạn Modifier.")
+                                .size(11.5)
+                                .color(TEXT_MUTED),
+                        );
                     });
 
                     // Card 1: Character Stats & Ether

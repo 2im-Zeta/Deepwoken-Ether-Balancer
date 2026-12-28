@@ -63,14 +63,14 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
             view_tab(ui, &mut app.view, ViewMode::Selected, format!("Trong Build ({})", count_sel));
             view_tab(ui, &mut app.view, ViewMode::Combo, format!("Combo chính ({})", count_combo));
 
-            // Collapsible Category pills toggle
-            let cat_btn_lbl = if app.show_cat_pills { "Hệ ▴" } else { "Hệ ▾" };
+            // Collapsible Category pills toggle (ASCII +/- avoids tofu box in Segoe UI)
+            let cat_btn_lbl = if app.show_cat_pills { "Hệ (-)" } else { "Hệ (+)" };
             let cat_active = app.category != "ALL";
             if ui
                 .add(
                     egui::Button::new(rt_bold(
                         if cat_active {
-                            format!("{} ({})", app.category, if app.show_cat_pills { "▴" } else { "▾" })
+                            format!("{} ({})", app.category, if app.show_cat_pills { "-" } else { "+" })
                         } else {
                             cat_btn_lbl.to_string()
                         },

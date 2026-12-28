@@ -188,15 +188,10 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
 
-            // Secondary menu popover ("Khác ▾") for Link Builder & updates
-            ui.menu_button(RichText::new("Khác ▾").size(11.5).color(TEXT_MUTED), |ui| {
-                ui.set_min_width(210.0);
-                if ui.button("🔗  Nhập từ Link Builder (deepwoken.co)").clicked() {
-                    app.url_error = None;
-                    app.show_url_modal = true;
-                    ui.close_menu();
-                }
-                if ui.button("⟳  Kiểm tra cập nhật GitHub").clicked() {
+            // Secondary menu popover ("Thêm...") for updates & equipment
+            ui.menu_button(RichText::new("Thêm...").size(11.5).color(TEXT_MUTED), |ui| {
+                ui.set_min_width(190.0);
+                if ui.button("Kiểm tra cập nhật GitHub").clicked() {
                     app.show_update_modal = true;
                     if matches!(
                         app.update_state,
@@ -208,7 +203,7 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 }
                 if app.state.equipment_summary.is_some() {
                     ui.separator();
-                    if ui.button("🛡  Xem chi tiết Equipment").clicked() {
+                    if ui.button("Xem chi tiết Equipment").clicked() {
                         app.show_equip_modal = true;
                         ui.close_menu();
                     }
@@ -320,8 +315,24 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 app.open_import_dialog();
             }
 
+            // Link Builder (placed prominently right on the top header!)
+            if ui
+                .add(
+                    egui::Button::new(rt_bold("Link Builder", 11.5, tp.accent))
+                        .fill(tp.accent_soft)
+                        .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.55)))
+                        .rounding(Rounding::same(6.0))
+                        .min_size(Vec2::new(0.0, 28.0)),
+                )
+                .on_hover_text("Nhập build trực tiếp từ link https://deepwoken.co/builder?id=...")
+                .clicked()
+            {
+                app.url_error = None;
+                app.show_url_modal = true;
+            }
+
             // Build name input (clamps neatly on narrower windows)
-            let name_w = (ui.available_width() - 12.0).clamp(110.0, 200.0);
+            let name_w = (ui.available_width() - 12.0).clamp(110.0, 190.0);
             ui.add_sized(
                 [name_w, 28.0],
                 TextEdit::singleline(&mut app.state.build_name)
