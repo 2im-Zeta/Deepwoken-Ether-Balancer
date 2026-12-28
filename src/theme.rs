@@ -10,7 +10,7 @@ pub enum BgFit {
     Contain,
 }
 
-pub const CURRENT_THEME_VERSION: u32 = 1;
+pub const CURRENT_THEME_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -34,7 +34,7 @@ pub struct ThemeConfig {
 
 impl Default for ThemeConfig {
     fn default() -> Self {
-        Self::preset_by_name("Obsidian Blue")
+        Self::preset_by_name("Soft Charcoal")
     }
 }
 
@@ -48,11 +48,18 @@ pub struct ThemePreset {
 
 pub const PRESETS: &[ThemePreset] = &[
     ThemePreset {
+        name: "Soft Charcoal",
+        accent: [107, 155, 210],    // #6B9BD2 Soft Slate Blue (5.69:1 on #1C1F26, 6.41:1 w/ dark btn text)
+        accent_alt: [78, 122, 168], // #4E7AA8 Muted Steel Blue
+        bg_base: [19, 21, 26],      // #13151A Soft Slate Charcoal
+        surface: [28, 31, 38],      // #1C1F26 Soft Card Surface
+    },
+    ThemePreset {
         name: "Obsidian Blue",
-        accent: [96, 165, 250],     // #60A5FA Electric Blue (7.37:1 on #0D121D, 7.88:1 w/ dark btn text)
-        accent_alt: [29, 78, 216],  // #1D4ED8 Cobalt Blue (6.07:1 w/ white text)
-        bg_base: [6, 8, 13],        // #06080D Obsidian Black
-        surface: [13, 18, 29],      // #0D121D Carbon Obsidian
+        accent: [96, 165, 250],
+        accent_alt: [29, 78, 216],
+        bg_base: [6, 8, 13],
+        surface: [13, 18, 29],
     },
     ThemePreset {
         name: "Abyssal Navy",
@@ -159,15 +166,15 @@ impl ThemeConfig {
         let c_a = |rgb: [u8; 3], a: u8| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
         let c = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
 
-        let panel_rgb = mix(self.bg_base, self.surface, 0.55);
-        let config_rgb = mix(self.bg_base, self.surface, 0.28);
-        let input_rgb = mix(self.surface, self.accent, 0.06);
-        let alt_rgb = mix(self.bg_base, self.surface, 0.72);
-        let border_rgb = mix(self.surface, self.accent, 0.17);
-        let border_strong_rgb = mix(self.surface, self.accent, 0.34);
-        let accent_soft_rgb = mix(self.bg_base, self.accent, 0.20);
-        let row_sel_rgb = mix(self.surface, self.accent, 0.14);
-        let row_combo_rgb = mix(self.surface, self.accent_alt, 0.28);
+        let panel_rgb = mix(self.bg_base, self.surface, 0.45);
+        let config_rgb = mix(self.bg_base, self.surface, 0.25);
+        let input_rgb = mix(self.surface, [226, 232, 240], 0.045);
+        let alt_rgb = mix(self.bg_base, self.surface, 0.65);
+        let border_rgb = mix(self.surface, [148, 163, 184], 0.12);
+        let border_strong_rgb = mix(self.surface, [148, 163, 184], 0.24);
+        let accent_soft_rgb = mix(self.surface, self.accent, 0.18);
+        let row_sel_rgb = mix(self.surface, self.accent, 0.11);
+        let row_combo_rgb = mix(self.surface, [212, 175, 106], 0.10);
 
         ThemePalette {
             bg_app: c_a(self.bg_base, canvas_alpha),
@@ -234,9 +241,9 @@ pub fn migrate_theme_if_outdated(cfg: &mut ThemeConfig) -> bool {
     if cfg.theme_version >= CURRENT_THEME_VERSION {
         return false;
     }
-    // Switch colors to the new Obsidian Blue (Black & Blue) theme once,
+    // Switch colors to the new eye-friendly Soft Charcoal palette once,
     // while strictly preserving user's wallpaper/GIF/video settings.
-    cfg.apply_preset("Obsidian Blue");
+    cfg.apply_preset("Soft Charcoal");
     cfg.theme_version = CURRENT_THEME_VERSION;
     true
 }
@@ -274,9 +281,10 @@ mod tests {
     #[test]
     fn theme_presets_and_palette_work() {
         let mut cfg = ThemeConfig::default();
-        assert_eq!(cfg.preset_name, "Obsidian Blue");
-        assert_eq!(cfg.bg_base, [6, 8, 13]);
-        assert_eq!(cfg.accent, [96, 165, 250]);
+        assert_eq!(cfg.preset_name, "Soft Charcoal");
+        assert_eq!(cfg.bg_base, [19, 21, 26]);
+        assert_eq!(cfg.surface, [28, 31, 38]);
+        assert_eq!(cfg.accent, [107, 155, 210]);
         let p_solid = cfg.palette(false);
         assert_eq!(p_solid.bg_card.a(), 255);
 
@@ -289,26 +297,27 @@ mod tests {
     }
 
     #[test]
-    fn migrate_theme_switches_to_obsidian_blue_and_preserves_media() {
+    fn migrate_theme_switches_to_soft_charcoal_and_preserves_media() {
         let mut old: ThemeConfig = serde_json::from_str(
             r#"{
-                "presetName": "Void Obsidian",
-                "accent": [192, 132, 252],
-                "accentAlt": [129, 140, 248],
-                "bgBase": [8, 8, 12],
-                "surface": [20, 19, 30],
+                "presetName": "Obsidian Blue",
+                "accent": [96, 165, 250],
+                "accentAlt": [29, 78, 216],
+                "bgBase": [6, 8, 13],
+                "surface": [13, 18, 29],
                 "bgMediaPath": "C:\\wall.mp4",
                 "bgFit": "Cover",
                 "bgDim": 0.2,
                 "panelOpacity": 0.72,
                 "mediaPaused": true,
-                "videoFps": 24
+                "videoFps": 24,
+                "themeVersion": 1
             }"#,
         )
         .unwrap();
-        assert_eq!(old.theme_version, 0);
+        assert_eq!(old.theme_version, 1);
         assert!(migrate_theme_if_outdated(&mut old));
-        assert_eq!(old.preset_name, "Obsidian Blue");
+        assert_eq!(old.preset_name, "Soft Charcoal");
         assert_eq!(old.bg_media_path.as_deref(), Some("C:\\wall.mp4"));
         assert!((old.panel_opacity - 0.72).abs() < 1e-6);
         assert!(old.media_paused);
