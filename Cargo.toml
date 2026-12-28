@@ -1,6 +1,6 @@
 [package]
 name = "deepwoken_ether_balancer"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 description = "Native Rust desktop app (egui/eframe) for balancing Deepwoken Ether, Modifiers, Deep Gems, and Tempo"
 repository = "https://github.com/maihoanganh024-ship-it/Deepwoken-Ether-Balancer"

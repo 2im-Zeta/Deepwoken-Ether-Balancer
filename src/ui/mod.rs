@@ -561,7 +561,6 @@ pub fn draw_equipment_wiki_browser(
         *selected_idx = 0;
     }
 
-    let tp = pal();
     let total_w = ui.available_width();
     let two_pane = total_w >= 680.0;
     let gap = 14.0;

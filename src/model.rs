@@ -8,7 +8,76 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MANTRAS_RAW: &str = include_str!("../data/mantras.json");
 pub const MANTRA_DMG_RAW: &str = include_str!("../data/mantra_dmg.json");
+pub const OUTFITS_RAW: &str = include_str!("../data/outfits.json");
+pub const TALENT_STATS_RAW: &str = include_str!("../data/talent_stats.json");
 pub const CURRENT_DATA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OutfitDbEntry {
+    pub name: String,
+    pub phys: f64,
+    pub slash: f64,
+    pub blunt: f64,
+    pub elem: f64,
+    pub flame: f64,
+    pub ice: f64,
+    pub thunder: f64,
+    pub wind: f64,
+    pub shadow: f64,
+    pub metal: f64,
+    pub blood: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TalentStatEntry {
+    pub hp: f64,
+    pub posture: f64,
+    pub phys_res: f64,
+    pub elem_res: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct DefensiveBreakdown {
+    pub total_hp: i32,
+    pub base_hp: i32,
+    pub power_hp: i32,
+    pub ftd_hp: f64,
+    pub vit_hp: i32,
+    pub eq_hp: i32,
+    pub talent_hp_total: f64,
+    pub talent_hp_items: Vec<(String, f64)>,
+
+    pub total_posture: f64,
+    pub base_posture: f64,
+    pub eq_posture: f64,
+    pub talent_posture_total: f64,
+    pub talent_posture_items: Vec<(String, f64)>,
+
+    pub phys_dr_pct: f64,
+    pub phys_ehp: i32,
+    pub phys_outfit_pct: f64,
+    pub phys_eq_pct: f64,
+    pub phys_exo_pct: f64,
+    pub phys_talent_pct: f64,
+
+    pub elem_dr_pct: f64,
+    pub elem_ehp: i32,
+    pub elem_outfit_pct: f64,
+    pub elem_eq_pct: f64,
+    pub elem_talent_pct: f64,
+}
+
+pub fn outfits_db() -> &'static [OutfitDbEntry] {
+    static DB: OnceLock<Vec<OutfitDbEntry>> = OnceLock::new();
+    DB.get_or_init(|| serde_json::from_str(OUTFITS_RAW).unwrap_or_default())
+}
+
+pub fn talent_stats_db() -> &'static BTreeMap<String, TalentStatEntry> {
+    static DB: OnceLock<BTreeMap<String, TalentStatEntry>> = OnceLock::new();
+    DB.get_or_init(|| serde_json::from_str(TALENT_STATS_RAW).unwrap_or_default())
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -254,6 +323,20 @@ pub struct BuildState {
     pub bloodless_gank: bool,
     #[serde(default)]
     pub data_version: u32,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default = "default_power")]
+    pub power: i32,
+    #[serde(default)]
+    pub ftd_stat: i32,
+    #[serde(default)]
+    pub vitality: i32,
+    #[serde(default)]
+    pub outfit_name: String,
+    #[serde(default)]
+    pub imported_talents: Vec<String>,
+    #[serde(default)]
+    pub has_exoskeleton: bool,
     pub tempo: i32,
     #[serde(default)]
     pub items: BTreeMap<String, ItemState>,
@@ -263,6 +346,10 @@ pub struct BuildState {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_power() -> i32 {
+    20
 }
 
 impl Default for BuildState {
@@ -291,6 +378,13 @@ impl Default for BuildState {
             bloodless_nlk: false,
             bloodless_gank: false,
             data_version: CURRENT_DATA_VERSION,
+            notes: String::new(),
+            power: 20,
+            ftd_stat: 0,
+            vitality: 0,
+            outfit_name: String::new(),
+            imported_talents: Vec::new(),
+            has_exoskeleton: false,
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
@@ -325,6 +419,168 @@ impl BuildState {
             (self.selected_mantra_count() as i32 * 10).min(140)
         } else {
             0
+        }
+    }
+
+    pub fn defensive_breakdown(&self) -> DefensiveBreakdown {
+        let base_hp = 220;
+        let power_hp = self.power.clamp(1, 20) * 4;
+        let ftd = self.ftd_stat.max(0) as f64;
+        let ftd_hp = if ftd <= 50.0 {
+            ftd * 0.5
+        } else {
+            25.0 + (ftd - 50.0) * 0.25
+        };
+        let vit_hp = self.vitality.clamp(0, 6) * 10;
+
+        let eq_hp = self
+            .equipment_summary
+            .as_ref()
+            .map(|e| e.total_health)
+            .unwrap_or(0);
+        let eq_posture = self
+            .equipment_summary
+            .as_ref()
+            .and_then(|e| e.totals.get("Posture"))
+            .map(|s| s.value as f64)
+            .unwrap_or(0.0);
+
+        // Merge imported build talents with innate talents from equipped gear (deduplicated)
+        let mut all_talents: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for t in &self.imported_talents {
+            let k = t.trim().to_ascii_lowercase();
+            if !k.is_empty() && seen.insert(k) {
+                all_talents.push(t.trim().to_string());
+            }
+        }
+        if let Some(ref eq) = self.equipment_summary {
+            for t in &eq.innate_talents {
+                let k = t.trim().to_ascii_lowercase();
+                if !k.is_empty() && seen.insert(k) {
+                    all_talents.push(t.trim().to_string());
+                }
+            }
+        }
+
+        let tdb = talent_stats_db();
+        let mut talent_hp_items = Vec::new();
+        let mut talent_posture_items = Vec::new();
+        let mut talent_hp_total = 0.0;
+        let mut talent_posture_total = 0.0;
+        let mut phys_talent_pct = 0.0;
+        let mut elem_talent_pct = 0.0;
+        for tn in &all_talents {
+            if let Some(st) = tdb.get(tn) {
+                if st.hp != 0.0 {
+                    talent_hp_total += st.hp;
+                    talent_hp_items.push((tn.clone(), st.hp));
+                }
+                if st.posture != 0.0 {
+                    talent_posture_total += st.posture;
+                    talent_posture_items.push((tn.clone(), st.posture));
+                }
+                phys_talent_pct += st.phys_res;
+                elem_talent_pct += st.elem_res;
+            }
+        }
+        talent_hp_items.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+        talent_posture_items.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+
+        let total_hp = (base_hp as f64 + power_hp as f64 + ftd_hp + vit_hp as f64 + eq_hp as f64 + talent_hp_total).round() as i32;
+        let base_posture = 20.0;
+        let total_posture = base_posture + eq_posture + talent_posture_total;
+
+        // Outfit resistances (matching deepwoken.co outfits DB)
+        let outfit_row = if !self.outfit_name.is_empty() {
+            outfits_db()
+                .iter()
+                .find(|o| o.name.eq_ignore_ascii_case(&self.outfit_name))
+        } else {
+            None
+        };
+
+        let (phys_outfit_pct, elem_outfit_pct) = if let Some(o) = outfit_row {
+            let slash_mult = (1.0 - o.phys / 100.0) * (1.0 - o.slash / 100.0);
+            let blunt_mult = (1.0 - o.phys / 100.0) * (1.0 - o.blunt / 100.0);
+            let phys_avg = (1.0 - (slash_mult + blunt_mult) * 0.5) * 100.0;
+
+            let e_base = 1.0 - o.elem / 100.0;
+            let el_mults = [
+                e_base * (1.0 - o.flame / 100.0),
+                e_base * (1.0 - o.ice / 100.0),
+                e_base * (1.0 - o.thunder / 100.0),
+                e_base * (1.0 - o.wind / 100.0),
+                e_base * (1.0 - o.shadow / 100.0),
+                e_base * (1.0 - o.metal / 100.0),
+                e_base * (1.0 - o.blood / 100.0),
+            ];
+            let elem_avg = (1.0 - el_mults.iter().sum::<f64>() / 7.0) * 100.0;
+            (phys_avg, elem_avg)
+        } else {
+            (0.0, 0.0)
+        };
+
+        let (phys_eq_pct, elem_eq_pct) = if let Some(ref eq) = self.equipment_summary {
+            let get_st = |k: &str| eq.totals.get(k).map(|s| s.value as f64).unwrap_or(0.0);
+            let per_el_avg = (get_st("Fire Armor")
+                + get_st("Ice Armor")
+                + get_st("Lightning Armor")
+                + get_st("Wind Armor")
+                + get_st("Shadow Armor")
+                + get_st("Ironsing Armor")
+                + get_st("Blood Armor"))
+                / 7.0;
+            (eq.total_phys as f64, eq.total_elem as f64 + per_el_avg)
+        } else {
+            (0.0, 0.0)
+        };
+
+        let phys_exo_pct = if self.has_exoskeleton {
+            let under = (40 - self.ftd_stat.clamp(15, 40)).max(0) as f64;
+            (10.0 - under * 0.125).clamp(6.875, 10.0)
+        } else {
+            0.0
+        };
+
+        let phys_mult = (1.0 - phys_outfit_pct / 100.0)
+            * (1.0 - phys_eq_pct / 100.0)
+            * (1.0 - phys_exo_pct / 100.0)
+            * (1.0 - phys_talent_pct / 100.0);
+        let phys_dr_pct = ((1.0 - phys_mult.clamp(0.05, 1.0)) * 100.0).clamp(0.0, 95.0);
+        let phys_ehp = (total_hp as f64 / (1.0 - phys_dr_pct / 100.0).max(0.05)).round() as i32;
+
+        let elem_mult = (1.0 - elem_outfit_pct / 100.0)
+            * (1.0 - elem_eq_pct / 100.0)
+            * (1.0 - elem_talent_pct / 100.0);
+        let elem_dr_pct = ((1.0 - elem_mult.clamp(0.05, 1.0)) * 100.0).clamp(0.0, 95.0);
+        let elem_ehp = (total_hp as f64 / (1.0 - elem_dr_pct / 100.0).max(0.05)).round() as i32;
+
+        DefensiveBreakdown {
+            total_hp,
+            base_hp,
+            power_hp,
+            ftd_hp,
+            vit_hp,
+            eq_hp,
+            talent_hp_total,
+            talent_hp_items,
+            total_posture,
+            base_posture,
+            eq_posture,
+            talent_posture_total,
+            talent_posture_items,
+            phys_dr_pct,
+            phys_ehp,
+            phys_outfit_pct,
+            phys_eq_pct,
+            phys_exo_pct,
+            phys_talent_pct,
+            elem_dr_pct,
+            elem_ehp,
+            elem_outfit_pct,
+            elem_eq_pct,
+            elem_talent_pct,
         }
     }
 
@@ -829,12 +1085,21 @@ impl BuildState {
         self.int_stat = num("/attributes/base/Intelligence");
         self.cha_stat = num("/attributes/base/Charisma");
         self.wlp_stat = num("/attributes/base/Willpower");
+        self.ftd_stat = num("/attributes/base/Fortitude");
+        let raw_power = num("/stats/power");
+        self.power = if raw_power > 0 { raw_power.clamp(1, 20) } else { 20 };
+        self.vitality = num("/stats/traits/Vitality").clamp(0, 6);
         self.erud = num("/stats/traits/Erudition");
 
         let outfit = obj
             .pointer("/stats/meta/Outfit")
             .and_then(|v| v.as_str())
             .unwrap_or("");
+        self.outfit_name = if outfit.eq_ignore_ascii_case("None") {
+            String::new()
+        } else {
+            outfit.to_string()
+        };
         self.outfit_regen = outfit_regen_by_name(outfit);
 
         let eq_sum = crate::equipment::summarize_build_equipment(&obj);
@@ -845,6 +1110,17 @@ impl BuildState {
         self.equipment_summary = Some(eq_sum);
 
         let talents = obj.get("talents").and_then(|v| v.as_array());
+        self.imported_talents = talents
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.has_exoskeleton = self
+            .imported_talents
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("Exoskeleton"));
         self.neuro = talents
             .map(|arr| {
                 arr.iter().any(|t| {
@@ -1422,5 +1698,34 @@ mod tests {
         let (_, matched, total) = s.import_builder_json(sample, &mantras).unwrap();
         assert_eq!(total, 2);
         assert_eq!(matched, 2);
+    }
+
+    #[test]
+    fn defensive_breakdown_matches_prophets_cloak_and_wiki() {
+        let mut s = BuildState::default();
+        s.power = 20;
+        s.ftd_stat = 50;
+        s.vitality = 6;
+        s.outfit_name = "Prophet's Cloak".into();
+        s.has_exoskeleton = true;
+        s.imported_talents = vec!["Exoskeleton".into(), "To The Finish".into(), "Unwavering Resolve".into()];
+        let mut eq = crate::equipment::EquipmentSummary::default();
+        eq.total_health = 116;
+        eq.total_phys = 28.0;
+        eq.totals.insert(
+            "Posture".into(),
+            crate::equipment::StatEntry { stat: "Posture".into(), value: 4.5, percentage: false },
+        );
+        s.equipment_summary = Some(eq);
+
+        let d = s.defensive_breakdown();
+        // HP: 220 + 80 + 25 + 60 + 116 + 10 (Exo +5, To The Finish +5) = 511
+        assert_eq!(d.total_hp, 511);
+        // Posture: 20 + 4.5 + 2 (Unwavering Resolve) = 26.5
+        assert!((d.total_posture - 26.5).abs() < 1e-6);
+        // vs Physical: 1 - 0.75 * 0.72 * 0.90 = 51.4%
+        assert!((d.phys_dr_pct - 51.4).abs() < 0.05);
+        // vs Attunement: Prophet's Cloak (25% base, +20% flame, +20% ice) -> 29.2857% -> 29.3%
+        assert!((d.elem_dr_pct - 29.2857).abs() < 0.05);
     }
 }
