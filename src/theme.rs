@@ -10,6 +10,8 @@ pub enum BgFit {
     Contain,
 }
 
+pub const CURRENT_THEME_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ThemeConfig {
@@ -26,11 +28,13 @@ pub struct ThemeConfig {
     pub panel_opacity: f32,
     pub media_paused: bool,
     pub video_fps: u32,
+    #[serde(default)]
+    pub theme_version: u32,
 }
 
 impl Default for ThemeConfig {
     fn default() -> Self {
-        Self::preset_by_name("Abyssal Navy")
+        Self::preset_by_name("Obsidian Blue")
     }
 }
 
@@ -44,9 +48,16 @@ pub struct ThemePreset {
 
 pub const PRESETS: &[ThemePreset] = &[
     ThemePreset {
+        name: "Obsidian Blue",
+        accent: [96, 165, 250],     // #60A5FA Electric Blue (7.37:1 on #0D121D, 7.88:1 w/ dark btn text)
+        accent_alt: [29, 78, 216],  // #1D4ED8 Cobalt Blue (6.07:1 w/ white text)
+        bg_base: [6, 8, 13],        // #06080D Obsidian Black
+        surface: [13, 18, 29],      // #0D121D Carbon Obsidian
+    },
+    ThemePreset {
         name: "Abyssal Navy",
         accent: [56, 189, 248],
-        accent_alt: [129, 140, 248],
+        accent_alt: [37, 99, 235],
         bg_base: [10, 16, 29],
         surface: [20, 31, 53],
     },
@@ -74,7 +85,7 @@ pub const PRESETS: &[ThemePreset] = &[
     ThemePreset {
         name: "Frostdraw Glaze",
         accent: [125, 211, 252],
-        accent_alt: [96, 165, 250],
+        accent_alt: [59, 130, 246],
         bg_base: [9, 17, 30],
         surface: [18, 34, 56],
     },
@@ -105,6 +116,7 @@ impl ThemeConfig {
             panel_opacity: 0.86,
             media_paused: false,
             video_fps: 15,
+            theme_version: CURRENT_THEME_VERSION,
         }
     }
 
@@ -148,14 +160,14 @@ impl ThemeConfig {
         let c = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
 
         let panel_rgb = mix(self.bg_base, self.surface, 0.55);
-        let config_rgb = mix(self.bg_base, self.surface, 0.25);
-        let input_rgb = mix(self.surface, [255, 255, 255], 0.05);
-        let alt_rgb = mix(self.bg_base, self.surface, 0.7);
-        let border_rgb = mix(self.surface, [200, 220, 255], 0.14);
-        let border_strong_rgb = mix(self.surface, [200, 220, 255], 0.26);
-        let accent_soft_rgb = mix(self.bg_base, self.accent, 0.22);
-        let row_sel_rgb = mix(self.surface, self.accent, 0.18);
-        let row_combo_rgb = mix(self.surface, self.accent_alt, 0.24);
+        let config_rgb = mix(self.bg_base, self.surface, 0.28);
+        let input_rgb = mix(self.surface, self.accent, 0.06);
+        let alt_rgb = mix(self.bg_base, self.surface, 0.72);
+        let border_rgb = mix(self.surface, self.accent, 0.17);
+        let border_strong_rgb = mix(self.surface, self.accent, 0.34);
+        let accent_soft_rgb = mix(self.bg_base, self.accent, 0.20);
+        let row_sel_rgb = mix(self.surface, self.accent, 0.14);
+        let row_combo_rgb = mix(self.surface, self.accent_alt, 0.28);
 
         ThemePalette {
             bg_app: c_a(self.bg_base, canvas_alpha),
@@ -218,12 +230,27 @@ pub fn resolve_theme_path() -> PathBuf {
     env::temp_dir().join("theme.json")
 }
 
+pub fn migrate_theme_if_outdated(cfg: &mut ThemeConfig) -> bool {
+    if cfg.theme_version >= CURRENT_THEME_VERSION {
+        return false;
+    }
+    // Switch colors to the new Obsidian Blue (Black & Blue) theme once,
+    // while strictly preserving user's wallpaper/GIF/video settings.
+    cfg.apply_preset("Obsidian Blue");
+    cfg.theme_version = CURRENT_THEME_VERSION;
+    true
+}
+
 pub fn load_theme() -> ThemeConfig {
     let path = resolve_theme_path();
     let Ok(txt) = fs::read_to_string(path) else {
         return ThemeConfig::default();
     };
-    serde_json::from_str(&txt).unwrap_or_default()
+    let mut cfg: ThemeConfig = serde_json::from_str(&txt).unwrap_or_default();
+    if migrate_theme_if_outdated(&mut cfg) {
+        let _ = save_theme(&cfg);
+    }
+    cfg
 }
 
 pub fn save_theme(cfg: &ThemeConfig) -> Result<(), String> {
@@ -247,7 +274,9 @@ mod tests {
     #[test]
     fn theme_presets_and_palette_work() {
         let mut cfg = ThemeConfig::default();
-        assert_eq!(cfg.preset_name, "Abyssal Navy");
+        assert_eq!(cfg.preset_name, "Obsidian Blue");
+        assert_eq!(cfg.bg_base, [6, 8, 13]);
+        assert_eq!(cfg.accent, [96, 165, 250]);
         let p_solid = cfg.palette(false);
         assert_eq!(p_solid.bg_card.a(), 255);
 
@@ -257,5 +286,37 @@ mod tests {
         assert!(p_glass.bg_card.a() < 200);
         assert!(p_glass.bg_app.a() < 120);
         assert_eq!(p_glass.accent, Color32::from_rgb(251, 191, 36));
+    }
+
+    #[test]
+    fn migrate_theme_switches_to_obsidian_blue_and_preserves_media() {
+        let mut old: ThemeConfig = serde_json::from_str(
+            r#"{
+                "presetName": "Void Obsidian",
+                "accent": [192, 132, 252],
+                "accentAlt": [129, 140, 248],
+                "bgBase": [8, 8, 12],
+                "surface": [20, 19, 30],
+                "bgMediaPath": "C:\\wall.mp4",
+                "bgFit": "Cover",
+                "bgDim": 0.2,
+                "panelOpacity": 0.72,
+                "mediaPaused": true,
+                "videoFps": 24
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(old.theme_version, 0);
+        assert!(migrate_theme_if_outdated(&mut old));
+        assert_eq!(old.preset_name, "Obsidian Blue");
+        assert_eq!(old.bg_media_path.as_deref(), Some("C:\\wall.mp4"));
+        assert!((old.panel_opacity - 0.72).abs() < 1e-6);
+        assert!(old.media_paused);
+        assert_eq!(old.video_fps, 24);
+        assert_eq!(old.theme_version, CURRENT_THEME_VERSION);
+        // Second call must NOT overwrite future user customizations
+        old.apply_preset("Bloodrend Crimson");
+        assert!(!migrate_theme_if_outdated(&mut old));
+        assert_eq!(old.preset_name, "Bloodrend Crimson");
     }
 }

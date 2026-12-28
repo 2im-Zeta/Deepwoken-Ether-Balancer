@@ -37,27 +37,27 @@ fn pal() -> ThemePalette {
     ACTIVE_PAL.with(|c| c.get())
 }
 
-// Design Tokens — Abyssal Slate-Navy Dark Mode (WCAG AA >= 4.5:1 verified)
-const BG_APP: Color32 = Color32::from_rgb(10, 16, 29);         // #0A101D
-const BG_CARD: Color32 = Color32::from_rgb(20, 31, 53);        // #141F35
-const BG_INPUT: Color32 = Color32::from_rgb(26, 39, 66);       // #1A2742
-const BORDER: Color32 = Color32::from_rgb(41, 58, 92);         // #293A5C
-const BORDER_STRONG: Color32 = Color32::from_rgb(59, 82, 126); // #3B527E
-const SCRIM: Color32 = Color32::from_rgba_premultiplied(3, 6, 14, 175);
+// Design Tokens — Obsidian Black & Electric Blue Dark Mode (WCAG AA >= 4.5:1 verified)
+const BG_APP: Color32 = Color32::from_rgb(6, 8, 13);            // #06080D Obsidian Black
+const BG_CARD: Color32 = Color32::from_rgb(13, 18, 29);         // #0D121D Carbon Obsidian
+const BG_INPUT: Color32 = Color32::from_rgb(20, 28, 44);        // #141C2C Elevated Input
+const BORDER: Color32 = Color32::from_rgb(30, 46, 74);          // #1E2E4A Dark Blue Hairline
+const BORDER_STRONG: Color32 = Color32::from_rgb(50, 84, 142);  // #32548E Blue Focus Border
+const SCRIM: Color32 = Color32::from_rgba_premultiplied(2, 4, 9, 190);
 
-const TEXT_MAIN: Color32 = Color32::from_rgb(234, 240, 248);   // #EAF0F8 (~13.8:1)
-const TEXT_MUTED: Color32 = Color32::from_rgb(174, 191, 214);  // #AEBFD6 (~7.1-8.1:1)
-const TEXT_DIM: Color32 = Color32::from_rgb(141, 162, 191);    // #8DA2BF (~4.9-5.6:1)
+const TEXT_MAIN: Color32 = Color32::from_rgb(238, 244, 255);    // #EEF4FF (16.96:1 on BG_CARD)
+const TEXT_MUTED: Color32 = Color32::from_rgb(169, 188, 217);   // #A9BCD9 (9.70:1 on BG_CARD)
+const TEXT_DIM: Color32 = Color32::from_rgb(135, 158, 191);     // #879EBF (6.84:1 on BG_CARD)
 
-const ACCENT_CYAN: Color32 = Color32::from_rgb(56, 189, 248);
-const ACCENT_CYAN_SOFT: Color32 = Color32::from_rgb(18, 52, 86);
-const ACCENT_INDIGO: Color32 = Color32::from_rgb(129, 140, 248);
+const ACCENT_CYAN: Color32 = Color32::from_rgb(96, 165, 250);      // #60A5FA Electric Blue (7.37:1)
+const ACCENT_CYAN_SOFT: Color32 = Color32::from_rgb(14, 36, 71);   // #0E2447 Deep Blue Tint
+const ACCENT_INDIGO: Color32 = Color32::from_rgb(59, 130, 246);    // #3B82F6 Royal Blue (5.09:1)
 const ACCENT_GREEN: Color32 = Color32::from_rgb(52, 211, 153);
-const BG_GREEN: Color32 = Color32::from_rgb(13, 52, 40);
+const BG_GREEN: Color32 = Color32::from_rgb(11, 43, 34);
 const ACCENT_AMBER: Color32 = Color32::from_rgb(251, 191, 36);
-const BG_AMBER: Color32 = Color32::from_rgb(59, 41, 12);
+const BG_AMBER: Color32 = Color32::from_rgb(46, 32, 9);
 const ACCENT_ROSE: Color32 = Color32::from_rgb(251, 113, 133);
-const BG_ROSE: Color32 = Color32::from_rgb(64, 22, 34);
+const BG_ROSE: Color32 = Color32::from_rgb(51, 18, 28);
 
 const FONT_BOLD_NAME: &str = "bold";
 
@@ -510,11 +510,12 @@ impl BalancerApp {
             ui.spacing_mut().item_spacing.x = 8.0;
 
             // Brand emblem (crisp vector diamond inside rounded square)
+            let tp = pal();
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, Rounding::same(10.0), ACCENT_CYAN_SOFT);
-            p.rect_stroke(rect, Rounding::same(10.0), Stroke::new(1.5_f32, ACCENT_CYAN));
-            paint_icon(p, rect.shrink(6.0), IconKind::Diamond, ACCENT_CYAN);
+            p.rect_filled(rect, Rounding::same(10.0), tp.accent_soft);
+            p.rect_stroke(rect, Rounding::same(10.0), Stroke::new(1.5_f32, tp.accent));
+            paint_icon(p, rect.shrink(6.0), IconKind::Diamond, tp.accent);
 
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -522,16 +523,16 @@ impl BalancerApp {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(rt_bold("ETHER BALANCER", 16.5, TEXT_MAIN));
                     Frame::none()
-                        .fill(ACCENT_CYAN_SOFT)
-                        .stroke(Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.5)))
+                        .fill(tp.accent_soft)
+                        .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.55)))
                         .rounding(Rounding::same(5.0))
                         .inner_margin(Margin::symmetric(7.0, 2.0))
                         .show(ui, |ui| {
-                            ui.label(rt_bold("BY ZETA", 10.0, ACCENT_CYAN));
+                            ui.label(rt_bold("BY ZETA", 10.0, tp.accent));
                         });
                     Frame::none()
-                        .fill(BG_INPUT)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .fill(tp.bg_input)
+                        .stroke(Stroke::new(1.0_f32, tp.border))
                         .rounding(Rounding::same(5.0))
                         .inner_margin(Margin::symmetric(6.0, 2.0))
                         .show(ui, |ui| {
@@ -632,7 +633,7 @@ impl BalancerApp {
                 }
 
                 // Primary CTA
-                let auto_btn = egui::Button::new(rt_bold("Auto-Tune", 12.0, Color32::from_rgb(8, 14, 24)))
+                let auto_btn = egui::Button::new(rt_bold("Auto-Tune", 12.0, Color32::from_rgb(5, 8, 15)))
                     .fill(tp.accent)
                     .stroke(Stroke::NONE)
                     .rounding(Rounding::same(6.0))
@@ -749,20 +750,21 @@ impl BalancerApp {
             });
 
             // Vertical divider
+            let tp = pal();
             let (dr, _) = ui.allocate_exact_size(Vec2::new(1.0, 36.0), Sense::hover());
-            ui.painter().rect_filled(dr, Rounding::ZERO, BORDER);
+            ui.painter().rect_filled(dr, Rounding::ZERO, tp.border);
 
             // Highlighted Max Ether chip
             Frame::none()
-                .fill(Color32::from_rgb(16, 41, 68))
-                .stroke(Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.55)))
+                .fill(tp.accent_soft)
+                .stroke(Stroke::new(1.0_f32, tp.accent.linear_multiply(0.6)))
                 .rounding(Rounding::same(6.0))
                 .inner_margin(Margin::symmetric(10.0, 4.0))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.horizontal(|ui| {
-                            ui.label(rt_bold("Max Ether", 10.5, ACCENT_CYAN));
+                            ui.label(rt_bold("Max Ether", 10.5, tp.accent));
                             let prev_manual = self.state.manual_ether;
                             ui.checkbox(
                                 &mut self.state.manual_ether,
@@ -999,7 +1001,7 @@ impl BalancerApp {
                         let active = &self.category == c;
                         let label = if c == "ALL" { "Tất cả hệ" } else { c.as_str() };
                         let btn = egui::Button::new(if active {
-                            rt_bold(label, 11.5, Color32::from_rgb(8, 14, 24))
+                            rt_bold(label, 11.5, Color32::from_rgb(5, 8, 15))
                         } else {
                             RichText::new(label).size(11.5).color(TEXT_MUTED)
                         })
@@ -1016,9 +1018,10 @@ impl BalancerApp {
         ui.add_space(8.0);
 
         // Table Header
+        let tp_hdr = pal();
         Frame::none()
-            .fill(BG_CARD)
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(tp_hdr.bg_card)
+            .stroke(Stroke::new(1.0_f32, tp_hdr.border))
             .rounding(Rounding::same(6.0))
             .inner_margin(Margin::symmetric(10.0, 6.0))
             .show(ui, |ui| {
@@ -1269,21 +1272,22 @@ impl BalancerApp {
                                         } else {
                                             parts.join("  •  ")
                                         };
+                                        let tp_mod = pal();
                                         let mbtn = egui::Button::new(
                                             RichText::new(btn_txt).size(11.0).color(if has_mods {
-                                                Color32::from_rgb(199, 232, 255)
+                                                Color32::from_rgb(219, 234, 254)
                                             } else {
                                                 TEXT_DIM
                                             }),
                                         )
                                         .fill(if has_mods {
-                                            Color32::from_rgb(24, 46, 76)
+                                            tp_mod.accent_soft
                                         } else {
-                                            BG_INPUT
+                                            tp_mod.bg_input
                                         })
                                         .stroke(Stroke::new(
                                             1.0_f32,
-                                            if has_mods { BORDER_STRONG } else { BORDER },
+                                            if has_mods { tp_mod.border_strong } else { tp_mod.border },
                                         ))
                                         .rounding(Rounding::same(5.0))
                                         .truncate();
@@ -1589,11 +1593,12 @@ impl BalancerApp {
                     ui.add_space(2.0);
 
                     // Painted combo gauge with reserve zone
+                    let tp_g = pal();
                     let gw = ui.available_width();
                     let (grect, _) = ui.allocate_exact_size(Vec2::new(gw, 16.0), Sense::hover());
                     let gp = ui.painter();
-                    gp.rect_filled(grect, Rounding::same(8.0), Color32::from_rgb(20, 30, 48));
-                    gp.rect_stroke(grect, Rounding::same(8.0), Stroke::new(1.0_f32, BORDER));
+                    gp.rect_filled(grect, Rounding::same(8.0), tp_g.bg_input);
+                    gp.rect_stroke(grect, Rounding::same(8.0), Stroke::new(1.0_f32, tp_g.border));
                     let reserve_frac = (reserve as f32 / max_ether.max(1) as f32).clamp(0.0, 0.5);
                     let res_x = grect.right() - grect.width() * reserve_frac;
                     gp.rect_filled(
@@ -1868,10 +1873,11 @@ impl BalancerApp {
                         };
 
                         // 2-segment painted bar (amber = feint burn, cyan/rose = follow-up)
+                        let tp_f = pal();
                         let bw = ui.available_width();
                         let (br, _) = ui.allocate_exact_size(Vec2::new(bw, 12.0), Sense::hover());
                         let p = ui.painter();
-                        p.rect_filled(br, Rounding::same(6.0), Color32::from_rgb(20, 30, 48));
+                        p.rect_filled(br, Rounding::same(6.0), tp_f.bg_input);
                         let f_frac = (feint_net.max(0) as f32 / max_ether.max(1) as f32).clamp(0.0, 1.0);
                         let b_frac = (b_cost.max(0) as f32 / max_ether.max(1) as f32).clamp(0.0, 1.0 - f_frac);
                         if f_frac > 0.0 {
@@ -2263,7 +2269,7 @@ impl BalancerApp {
 
                 card_frame(BG_CARD, BORDER).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        card_header_with_icon(ui, IconKind::Gem, ACCENT_INDIGO, "Phân bổ Deep Gems");
+                        card_header_with_icon(ui, IconKind::Gem, pal().accent, "Phân bổ Deep Gems");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!("{} chiêu", selected.len()))
@@ -3221,7 +3227,7 @@ impl BalancerApp {
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(
-                            egui::Button::new(rt_bold("Chọn Ảnh / GIF / Video", 11.5, Color32::from_rgb(8, 14, 24)))
+                            egui::Button::new(rt_bold("Chọn Ảnh / GIF / Video", 11.5, Color32::from_rgb(5, 8, 15)))
                                 .fill(pal().accent)
                                 .rounding(Rounding::same(6.0)),
                         )
@@ -3398,9 +3404,10 @@ impl BalancerApp {
             .order(Order::Tooltip)
             .anchor(Align2::RIGHT_BOTTOM, [-20.0, -20.0])
             .show(ctx, |ui| {
+                let tp_toast = pal();
                 Frame::none()
-                    .fill(Color32::from_rgb(20, 44, 72))
-                    .stroke(Stroke::new(1.2_f32, ACCENT_CYAN))
+                    .fill(tp_toast.accent_soft)
+                    .stroke(Stroke::new(1.2_f32, tp_toast.accent))
                     .rounding(Rounding::same(8.0))
                     .inner_margin(Margin::symmetric(14.0, 9.0))
                     .show(ui, |ui| {
@@ -3502,7 +3509,8 @@ fn draw_mod_tier_grid(
     per_cap: u32,
     temp_mods: &mut BTreeMap<String, u32>,
 ) {
-    ui.label(rt_bold(heading, 12.0, ACCENT_INDIGO));
+    let tp = pal();
+    ui.label(rt_bold(heading, 12.0, tp.accent));
     ui.add_space(4.0);
     let mods: Vec<_> = MODIFIERS.iter().filter(|m| m.tier == tier).collect();
     egui::Grid::new(("mod_grid", tier))
@@ -3513,10 +3521,10 @@ fn draw_mod_tier_grid(
             for (i, md) in mods.iter().enumerate() {
                 let cur = temp_mods.get(md.name).copied().unwrap_or(0);
                 Frame::none()
-                    .fill(if cur > 0 { Color32::from_rgb(24, 46, 78) } else { BG_INPUT })
+                    .fill(if cur > 0 { tp.accent_soft } else { tp.bg_input })
                     .stroke(Stroke::new(
                         1.0_f32,
-                        if cur > 0 { ACCENT_CYAN.linear_multiply(0.6) } else { BORDER },
+                        if cur > 0 { tp.accent.linear_multiply(0.65) } else { tp.border },
                     ))
                     .rounding(Rounding::same(6.0))
                     .inner_margin(Margin::symmetric(9.0, 6.0))
