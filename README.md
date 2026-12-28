@@ -21,7 +21,7 @@
 - **Auto-Update qua GitHub Releases**: kiểm tra ngầm khi mở app, đối chiếu mã **SHA256**, tự đổi tên file an toàn và khởi động lại.
 
 ## Tải & sử dụng
-Tải `DeepwokenEtherBalancer.exe` tại mục [Releases](https://github.com/maihoanganh024-ship-it/Deepwoken-Ether-Balancer/releases).
+Tải `DeepwokenEtherBalancer.exe` tại mục [Releases](https://github.com/2im-Zeta/Deepwoken-Ether-Balancer/releases).
 
 ## Build từ mã nguồn (Windows)
 Cài Rust (`stable-x86_64-pc-windows-gnu`) + WinLibs MinGW-w64 (MSVCRT), sau đó chạy:
