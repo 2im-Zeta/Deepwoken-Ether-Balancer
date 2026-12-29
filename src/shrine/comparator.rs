@@ -203,6 +203,159 @@ pub fn parse_talent_lines(raw: &str) -> Vec<String> {
     out
 }
 
+fn fuzzy_pair_score(a: &str, b: &str) -> f64 {
+    if a == b {
+        1.0
+    } else {
+        0.55 * strsim::jaro_winkler(a, b) + 0.45 * strsim::normalized_levenshtein(a, b)
+    }
+}
+
+/// Splits a horizontally merged OCR row (e.g. `"Bulldozer LS Ghost m Old Habits Die Hard"` or
+/// `"Cold Front Spinning Swordsman"`) into individual known talents from `db`, while preserving
+/// single talents (including minor OCR typos) and unknown entries verbatim.
+pub fn split_merged_line_against_db(line: &str, db: &[TalentDef]) -> Vec<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || db.is_empty() {
+        return Vec::new();
+    }
+
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() <= 1 {
+        return vec![trimmed.to_string()];
+    }
+
+    // Build normalized lookup map (spaced word tokens -> canonical name)
+    let mut exact_map: BTreeMap<String, String> = BTreeMap::new();
+    let mut max_db_words = 1usize;
+    for d in db {
+        let tk: Vec<String> = d
+            .name
+            .split_whitespace()
+            .map(normalize_talent_key)
+            .filter(|k| !k.is_empty())
+            .collect();
+        if tk.is_empty() {
+            continue;
+        }
+        max_db_words = max_db_words.max(tk.len());
+        exact_map.entry(tk.join(" ")).or_insert_with(|| d.name.clone());
+    }
+
+    let norm_words: Vec<String> = words.iter().map(|w| normalize_talent_key(w)).collect();
+    let full_key = norm_words
+        .iter()
+        .filter(|w| !w.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if let Some(canon) = exact_map.get(&full_key) {
+        return vec![canon.clone()];
+    }
+
+    // Guard single talents with minor OCR typos (e.g. "Perfect Flsh") so they are never split.
+    let q_joined = normalize_talent_key(trimmed);
+    let mut best_single: Option<(String, f64)> = None;
+    for d in db {
+        let d_words = d.name.split_whitespace().count();
+        if d_words.abs_diff(words.len()) > 1 {
+            continue;
+        }
+        let dk = normalize_talent_key(&d.name);
+        if dk.is_empty() {
+            continue;
+        }
+        let s = fuzzy_pair_score(&q_joined, &dk);
+        if s >= 0.85 && best_single.as_ref().is_none_or(|(_, bs)| s > *bs) {
+            best_single = Some((d.name.clone(), s));
+        }
+    }
+    if let Some((canon, _)) = best_single {
+        return vec![canon];
+    }
+
+    // Greedy longest-span exact matching across word boundaries.
+    let n = words.len();
+    let max_span = max_db_words.min(n);
+    let mut extracted: Vec<String> = Vec::new();
+    let mut leftover: Vec<&str> = Vec::new();
+    let mut matched_any = false;
+    let mut i = 0;
+
+    let flush_leftover = |buf: &mut Vec<&str>, out: &mut Vec<String>| {
+        if buf.is_empty() {
+            return;
+        }
+        let phrase = buf.join(" ");
+        let alpha_len: usize = phrase.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+        buf.clear();
+        // Drop short icon-noise tokens (e.g. "LS", "m", "ii") between recognized talent pills.
+        if alpha_len < 3 {
+            return;
+        }
+        let pk = normalize_talent_key(&phrase);
+        let mut best: Option<(String, f64)> = None;
+        let p_words = phrase.split_whitespace().count();
+        for d in db {
+            if d.name.split_whitespace().count().abs_diff(p_words) > 1 {
+                continue;
+            }
+            let dk = normalize_talent_key(&d.name);
+            if dk.is_empty() {
+                continue;
+            }
+            let thr = if p_words <= 1 { 0.84 } else { 0.82 };
+            let s = fuzzy_pair_score(&pk, &dk);
+            if s >= thr && best.as_ref().is_none_or(|(_, bs)| s > *bs) {
+                best = Some((d.name.clone(), s));
+            }
+        }
+        if let Some((canon, _)) = best {
+            out.push(canon);
+        }
+    };
+
+    while i < n {
+        if norm_words[i].is_empty() {
+            i += 1;
+            continue;
+        }
+        let mut hit: Option<(usize, String)> = None;
+        let span_limit = max_span.min(n - i);
+        for len in (1..=span_limit).rev() {
+            let slice = &norm_words[i..i + len];
+            if slice.iter().any(|w| w.is_empty()) {
+                continue;
+            }
+            let key = slice.join(" ");
+            if let Some(canon) = exact_map.get(&key) {
+                // Skip 1-char exact coincidences inside a longer merged line.
+                if len == 1 && key.len() < 3 {
+                    continue;
+                }
+                hit = Some((len, canon.clone()));
+                break;
+            }
+        }
+        if let Some((len, canon)) = hit {
+            flush_leftover(&mut leftover, &mut extracted);
+            extracted.push(canon);
+            matched_any = true;
+            i += len;
+        } else {
+            leftover.push(words[i]);
+            i += 1;
+        }
+    }
+    flush_leftover(&mut leftover, &mut extracted);
+
+    if matched_any {
+        extracted
+    } else {
+        vec![trimmed.to_string()]
+    }
+}
+
 /// Computes fuzzy similarity (`jaro_winkler` + `normalized_levenshtein`) against build targets and DB.
 pub fn fuzzy_match_talent(
     raw: &str,
@@ -1044,5 +1197,39 @@ Ghost]
         assert_eq!(unfiltered.target_count, 5);
         assert_eq!(unfiltered.extra_off_build.len(), 1);
         assert_eq!(unfiltered.extra_off_build[0].name, "Ironhide Cloak");
+    }
+
+    #[test]
+    fn split_merged_line_extracts_known_talents_and_guards_typos() {
+        let db = vec![
+            TalentDef { name: "Bulldozer".into(), ..Default::default() },
+            TalentDef { name: "Ghost".into(), ..Default::default() },
+            TalentDef { name: "Old Habits Die Hard".into(), ..Default::default() },
+            TalentDef { name: "Cold Front".into(), ..Default::default() },
+            TalentDef { name: "Spinning Swordsman".into(), ..Default::default() },
+            TalentDef { name: "Exoskeleton".into(), ..Default::default() },
+            TalentDef { name: "Perfect Flash".into(), ..Default::default() },
+        ];
+
+        assert_eq!(
+            split_merged_line_against_db("Bulldozer LS Ghost m Old Habits Die Hard", &db),
+            vec!["Bulldozer", "Ghost", "Old Habits Die Hard"]
+        );
+        assert_eq!(
+            split_merged_line_against_db("Cold Front Spinning Swordsman", &db),
+            vec!["Cold Front", "Spinning Swordsman"]
+        );
+        assert_eq!(
+            split_merged_line_against_db("Exoskelton m Ghost", &db),
+            vec!["Exoskeleton", "Ghost"]
+        );
+        assert_eq!(
+            split_merged_line_against_db("Perfect Flsh", &db),
+            vec!["Perfect Flash"]
+        );
+        assert_eq!(
+            split_merged_line_against_db("Mystery Brand New Talent", &db),
+            vec!["Mystery Brand New Talent"]
+        );
     }
 }

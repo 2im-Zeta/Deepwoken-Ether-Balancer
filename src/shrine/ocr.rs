@@ -289,13 +289,20 @@ fn preprocess_for_ocr(png_bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(buf.into_inner())
 }
 
-fn collect_ocr_lines(raw_text: &str) -> Result<Vec<String>, String> {
+fn collect_ocr_lines_with_db(raw_text: &str, db: &[super::TalentDef], split_merged: bool) -> Result<Vec<String>, String> {
     let mut collected = Vec::new();
     let mut seen = BTreeSet::new();
     for name in super::comparator::parse_talent_lines(raw_text) {
-        let nk = super::normalize_talent_key(&name);
-        if !nk.is_empty() && seen.insert(nk) {
-            collected.push(name);
+        let items = if split_merged {
+            super::comparator::split_merged_line_against_db(&name, db)
+        } else {
+            vec![name]
+        };
+        for item in items {
+            let nk = super::normalize_talent_key(&item);
+            if !nk.is_empty() && seen.insert(nk) {
+                collected.push(item);
+            }
         }
     }
     if collected.is_empty() {
@@ -307,10 +314,28 @@ fn collect_ocr_lines(raw_text: &str) -> Result<Vec<String>, String> {
     Ok(collected)
 }
 
+#[cfg(test)]
+fn collect_ocr_lines(raw_text: &str) -> Result<Vec<String>, String> {
+    collect_ocr_lines_with_db(raw_text, &[], false)
+}
+
+/// Offline OCR tuned for Deepwoken talent grid screenshots (splits horizontally spaced pills
+/// using word bounding-box gaps and extracts known talent names from merged rows).
 pub fn spawn_local_ocr_thread(images_png: Vec<Vec<u8>>) -> Receiver<Result<Vec<String>, String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let res = run_windows_ocr(&images_png);
+        let res = run_windows_ocr(&images_png, true);
+        let _ = tx.send(res);
+    });
+    rx
+}
+
+/// Offline OCR tuned for Deepwoken stat sheets (keeps each line intact so `"Strength:    40"`
+/// stays together for `parse_ingame_build_text`).
+pub fn spawn_local_stats_ocr_thread(images_png: Vec<Vec<u8>>) -> Receiver<Result<Vec<String>, String>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let res = run_windows_ocr(&images_png, false);
         let _ = tx.send(res);
     });
     rx
@@ -366,6 +391,7 @@ if ($null -eq $engine) {
     exit 3
 }
 
+$splitWords = ($env:ZETA_OCR_SPLIT_WORDS -eq '1')
 $pathsJson = $env:ZETA_OCR_PATHS_JSON
 if ([string]::IsNullOrWhiteSpace($pathsJson)) {
     exit 0
@@ -386,7 +412,31 @@ foreach ($p in $paths) {
             }
             $result = Await ($engine.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
             foreach ($line in $result.Lines) {
-                if (-not [string]::IsNullOrWhiteSpace($line.Text)) {
+                $words = @($line.Words)
+                if ($splitWords -and $words.Count -gt 1) {
+                    $words = @($words | Sort-Object { $_.BoundingRect.X })
+                    $seg = @($words[0].Text)
+                    $prev = $words[0].BoundingRect
+                    for ($i = 1; $i -lt $words.Count; $i++) {
+                        $cur = $words[$i].BoundingRect
+                        $gap = $cur.X - ($prev.X + $prev.Width)
+                        $refH = [Math]::Max(10.0, ($prev.Height + $cur.Height) * 0.5)
+                        if ($gap -gt ($refH * 0.90)) {
+                            $txt = ($seg -join ' ').Trim()
+                            if (-not [string]::IsNullOrWhiteSpace($txt)) {
+                                [Console]::Out.WriteLine($txt)
+                            }
+                            $seg = @($words[$i].Text)
+                        } else {
+                            $seg += $words[$i].Text
+                        }
+                        $prev = $cur
+                    }
+                    $txt = ($seg -join ' ').Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($txt)) {
+                        [Console]::Out.WriteLine($txt)
+                    }
+                } elseif (-not [string]::IsNullOrWhiteSpace($line.Text)) {
                     [Console]::Out.WriteLine($line.Text)
                 }
             }
@@ -400,7 +450,7 @@ foreach ($p in $paths) {
 "#;
 
 #[cfg(windows)]
-fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
+fn run_windows_ocr(images_png: &[Vec<u8>], split_words: bool) -> Result<Vec<String>, String> {
     if images_png.is_empty() {
         return Err("Chưa có ảnh nào để quét — dán ảnh Ctrl+V, kéo thả hoặc chọn file ảnh trước.".to_string());
     }
@@ -440,6 +490,7 @@ fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
             WINDOWS_OCR_SCRIPT,
         ])
         .env("ZETA_OCR_PATHS_JSON", paths_json)
+        .env("ZETA_OCR_SPLIT_WORDS", if split_words { "1" } else { "0" })
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Không khởi chạy được Windows OCR (PowerShell): {}", e))?;
@@ -467,11 +518,11 @@ fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    collect_ocr_lines(&stdout)
+    collect_ocr_lines_with_db(&stdout, super::talents_db(), split_words)
 }
 
 #[cfg(not(windows))]
-fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
+fn run_windows_ocr(images_png: &[Vec<u8>], _split_words: bool) -> Result<Vec<String>, String> {
     if images_png.is_empty() {
         return Err("Chưa có ảnh nào để quét.".to_string());
     }

@@ -5,6 +5,7 @@ mod builder_fetch;
 mod card_export;
 mod equipment;
 mod model;
+mod progress;
 mod shrine;
 mod theme;
 mod ui;
@@ -247,6 +248,13 @@ struct BalancerApp {
     shrine_cfg: shrine::ShrineConfig,
     shrine_ui: ui::shrine::ShrineUiState,
     ctrl_v_was_down: bool,
+
+    show_progress_sidebar: bool,
+    progress_state: progress::ProgressState,
+    progress_read_stats_rx: Option<Receiver<Result<Vec<String>, String>>>,
+    progress_read_stats_loading: bool,
+    progress_read_stats_error: Option<String>,
+    last_always_on_top: bool,
 }
 
 impl BalancerApp {
@@ -323,6 +331,13 @@ impl BalancerApp {
             shrine_cfg: shrine::load_config(),
             shrine_ui: ui::shrine::ShrineUiState::default(),
             ctrl_v_was_down: false,
+
+            show_progress_sidebar: false,
+            progress_state: progress::load_progress_state(""),
+            progress_read_stats_rx: None,
+            progress_read_stats_loading: false,
+            progress_read_stats_error: None,
+            last_always_on_top: false,
         }
     }
 
@@ -612,13 +627,86 @@ impl BalancerApp {
         }
     }
 
+    fn is_image_paste_active(&self) -> bool {
+        self.active_tab == AppTab::Shrine
+            || (self.show_progress_sidebar
+                && self.progress_state.active_tab == progress::ProgressTab::Live)
+    }
+
+    fn start_progress_read_stats(&mut self) {
+        if self.progress_read_stats_loading {
+            return;
+        }
+        let imgs: Vec<Vec<u8>> = self
+            .shrine_ui
+            .pending_images
+            .iter()
+            .map(|p| p.full_png.clone())
+            .collect();
+        if imgs.is_empty() {
+            self.progress_read_stats_error =
+                Some("Hãy dán ảnh bảng chỉ số (Ctrl+V) trước khi bấm Đọc Stats.".to_string());
+            return;
+        }
+        self.progress_read_stats_loading = true;
+        self.progress_read_stats_error = None;
+        self.progress_read_stats_rx = Some(shrine::ocr::spawn_local_stats_ocr_thread(imgs));
+    }
+
+    fn poll_progress_read_stats(&mut self, ctx: &egui::Context) {
+        let res = self
+            .progress_read_stats_rx
+            .as_ref()
+            .map(|rx| rx.try_recv());
+        let Some(res) = res else {
+            return;
+        };
+        match res {
+            Ok(Ok(lines)) => {
+                self.progress_read_stats_loading = false;
+                self.progress_read_stats_rx = None;
+                let (parsed_stats, _other_lines) =
+                    progress::parse_ingame_build_text(&lines.join("\n"));
+                if parsed_stats.is_empty() {
+                    self.progress_read_stats_error = Some(
+                        "Không tìm thấy chỉ số hợp lệ trong ảnh OCR. Hãy chụp rõ bảng chỉ số hơn hoặc nhập tay ở tab Me."
+                            .to_string(),
+                    );
+                } else {
+                    let count = parsed_stats.len();
+                    for (k, v) in parsed_stats {
+                        self.progress_state.my_stats.insert(k, v);
+                    }
+                    self.progress_read_stats_error = None;
+                    let _ =
+                        progress::save_progress_state(&self.state.build_name, &self.progress_state);
+                    self.show_toast(format!("Đã đọc {} chỉ số từ ảnh OCR!", count));
+                }
+            }
+            Ok(Err(e)) => {
+                self.progress_read_stats_loading = false;
+                self.progress_read_stats_rx = None;
+                self.progress_read_stats_error = Some(e);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(120));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.progress_read_stats_loading = false;
+                self.progress_read_stats_rx = None;
+                self.progress_read_stats_error =
+                    Some("Tiến trình đọc chỉ số OCR bị gián đoạn.".to_string());
+            }
+        }
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::F)) {
             self.active_tab = AppTab::Mantras;
             self.focus_search = true;
         }
         let can_paste = ctx.input(|i| i.focused)
-            && self.active_tab == AppTab::Shrine
+            && self.is_image_paste_active()
             && !ctx.wants_keyboard_input()
             && !self.any_modal_open();
         let ctrl_v_down = is_ctrl_v_down();
@@ -629,6 +717,8 @@ impl BalancerApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.shrine_ui.zoom_image_idx.is_some() {
                 self.shrine_ui.zoom_image_idx = None;
+            } else if self.progress_state.stat_popover_power.is_some() {
+                self.progress_state.stat_popover_power = None;
             } else if self.show_reset_confirm {
                 self.show_reset_confirm = false;
             } else if self.show_theme_modal {
@@ -683,6 +773,7 @@ impl BalancerApp {
                         self.view = ViewMode::Selected;
                         self.category = "ALL".to_string();
                         self.restore_shrine_progress_for_current_build();
+                        self.progress_state = progress::load_progress_state(&self.state.build_name);
                         self.show_url_modal = false;
                         self.url_error = None;
                         self.show_toast(format!(
@@ -837,6 +928,7 @@ impl BalancerApp {
                 self.view = ViewMode::Selected;
                 self.category = "ALL".to_string();
                 self.restore_shrine_progress_for_current_build();
+                self.progress_state = progress::load_progress_state(&self.state.build_name);
                 let me = self.state.max_ether();
                 self.show_toast(format!(
                     "Đã import \"{}\" — {}/{} Mantra ({} E)",
@@ -911,9 +1003,20 @@ impl eframe::App for BalancerApp {
         self.poll_url_fetch(ctx);
         self.poll_shrine_image_loads(ctx);
         self.poll_shrine_ocr(ctx);
+        self.poll_progress_read_stats(ctx);
         self.handle_shortcuts(ctx);
 
-        if self.active_tab == AppTab::Shrine {
+        if self.progress_state.popout_on_top != self.last_always_on_top {
+            self.last_always_on_top = self.progress_state.popout_on_top;
+            let level = if self.progress_state.popout_on_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            };
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+        }
+
+        if self.is_image_paste_active() {
             self.shrine_ui.file_drop_hovered = !ctx.input(|i| i.raw.hovered_files.is_empty());
             let dropped_paths: Vec<std::path::PathBuf> = ctx.input(|i| {
                 i.raw
@@ -935,7 +1038,16 @@ impl eframe::App for BalancerApp {
         let metrics = ui::BuildMetrics::compute(self);
         let sel_count = metrics.selected.len();
 
-        // 1) Optional Right Quick Wiki Inspector Sidebar (toggleable, full-height like deepwoken.co)
+        let has_media = self.bg_player.has_active_media();
+        if !has_media {
+            let bg_painter = ctx.layer_painter(egui::LayerId::background());
+            let screen = ctx.screen_rect();
+            bg_painter.rect_filled(screen, Rounding::ZERO, cur_pal.bg_app);
+            theme::paint_canvas_texture(&bg_painter, screen, ctx, false);
+        }
+        let panel_canvas_fill = if has_media { cur_pal.bg_app } else { Color32::TRANSPARENT };
+
+        // 1) Optional Right Quick Wiki Inspector or Progress Sidebar (toggleable, mutually exclusive)
         if self.show_wiki_sidebar {
             let sr = egui::SidePanel::right("wiki_sidebar")
                 .resizable(true)
@@ -950,16 +1062,19 @@ impl eframe::App for BalancerApp {
                 .show(ctx, |ui| ui::draw_wiki_sidebar(self, ui));
             self.wiki_sidebar_hovered =
                 ctx.pointer_hover_pos().is_some_and(|p| sr.response.rect.contains(p));
+        } else if self.show_progress_sidebar {
+            egui::SidePanel::right("progress_sidebar")
+                .resizable(true)
+                .default_width(396.0)
+                .width_range(340.0..=520.0)
+                .frame(
+                    Frame::none()
+                        .fill(cur_pal.bg_panel)
+                        .stroke(Stroke::new(1.0_f32, cur_pal.border_outer))
+                        .inner_margin(Margin::same(10.0)),
+                )
+                .show(ctx, |ui| ui::progress::draw_sidebar(self, ui));
         }
-
-        let has_media = self.bg_player.has_active_media();
-        if !has_media {
-            let bg_painter = ctx.layer_painter(egui::LayerId::background());
-            let screen = ctx.screen_rect();
-            bg_painter.rect_filled(screen, Rounding::ZERO, cur_pal.bg_app);
-            theme::paint_canvas_texture(&bg_painter, screen, ctx, false);
-        }
-        let panel_canvas_fill = if has_media { cur_pal.bg_app } else { Color32::TRANSPARENT };
 
         // 2) Parchment Double-Border Header (Build Name + Action Strip + Row 2 Quick Metrics)
         egui::TopBottomPanel::top("header")

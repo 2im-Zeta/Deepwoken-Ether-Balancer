@@ -177,7 +177,8 @@ impl ShrineUiState {
 
 pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
     let tp = pal();
-    let max_w = (ui.available_width() - 12.0).clamp(280.0, 1220.0);
+    let total_w = (ui.available_width() - 6.0).max(280.0);
+    let total_h = ui.available_height().max(260.0);
 
     let db = shrine::talents_db();
     let cmp = compare_talents(
@@ -202,30 +203,270 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
     let mut add_manual_text = false;
     let mut toast_msg: Option<String> = None;
 
-    ScrollArea::vertical()
-        .id_salt("shrine_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let pad_x = ((ui.available_width() - max_w) * 0.5).max(0.0);
-            ui.horizontal(|ui| {
-                if pad_x > 0.0 {
-                    ui.add_space(pad_x);
-                }
+    let show_missing = !matches!(app.shrine_ui.filter, ShrineFilter::Obtained);
+    let show_obtained = !matches!(app.shrine_ui.filter, ShrineFilter::ToObtain);
+    let q = app.shrine_ui.search_query.trim().to_ascii_lowercase();
+    let rf = app.shrine_ui.rarity_filter;
+    let sort_mode = app.shrine_ui.sort_mode;
+    let matches_filter = |e: &TalentEntry| -> bool {
+        if !matches_rarity_filter(e, rf) {
+            return false;
+        }
+        if q.is_empty() {
+            return true;
+        }
+        e.name.to_ascii_lowercase().contains(&q)
+            || e.category.to_ascii_lowercase().contains(&q)
+            || e.rarity.to_ascii_lowercase().contains(&q)
+            || e.req_summary.to_ascii_lowercase().contains(&q)
+    };
+    let mut pre_filtered: Vec<TalentEntry> =
+        cmp.pre_shrine_missing.iter().filter(|e| matches_filter(e)).cloned().collect();
+    let mut post_filtered: Vec<TalentEntry> =
+        cmp.post_shrine_obtainable.iter().filter(|e| matches_filter(e)).cloned().collect();
+    let mut matched_filtered: Vec<TalentEntry> =
+        cmp.matched.iter().filter(|e| matches_filter(e)).cloned().collect();
+    let mut extra_filtered: Vec<TalentEntry> =
+        cmp.extra_off_build.iter().filter(|e| matches_filter(e)).cloned().collect();
+    sort_entries(&mut pre_filtered, sort_mode);
+    sort_entries(&mut post_filtered, sort_mode);
+    sort_entries(&mut matched_filtered, sort_mode);
+    sort_entries(&mut extra_filtered, sort_mode);
+
+    let gap = 12.0;
+    let use_right_rail = total_w >= 1040.0;
+
+    if use_right_rail {
+        let rail_w = (total_w * 0.24).clamp(300.0, 380.0);
+        let main_w = (total_w - rail_w - gap).max(640.0);
+        let two_col = main_w >= 720.0;
+        let col_w = if two_col { (main_w - gap) * 0.5 } else { main_w };
+
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+
+            // LEFT/MAIN COLUMN (scrollable independently)
+            ui.allocate_ui_with_layout(
+                Vec2::new(main_w, total_h),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(main_w);
+                    ui.set_max_width(main_w);
+                    ScrollArea::vertical()
+                        .id_salt("shrine_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let content_w = (main_w - 14.0).max(580.0);
+                            let c_col_w = if two_col { (content_w - gap) * 0.5 } else { content_w };
+                            ui.set_width(content_w);
+                            ui.set_max_width(content_w);
+                            ui.spacing_mut().item_spacing.y = 12.0;
+
+                            // 1) STATUS BANNER & TIMELINE POWER 0 -> 20
+                            section_heading(ui, "SHRINE OF ORDER STATUS & POWER TIMELINE", &tp);
+                            draw_status_and_timeline_card(
+                                app,
+                                ui,
+                                &cmp,
+                                &mut checklist_changed,
+                            );
+
+                            // 2) OCR & MANUAL FALLBACK INPUT
+                            section_heading(ui, "QUÉT ẢNH TALENT (OCR OFFLINE / NHẬP TAY)", &tp);
+                            draw_ocr_and_input_card(
+                                app,
+                                ui,
+                                &mut trigger_ocr,
+                                &mut pick_imgs,
+                                &mut paste_img,
+                                &mut add_manual_text,
+                                &mut cfg_changed,
+                                &mut checklist_changed,
+                                &mut toast_msg,
+                            );
+
+                            // 3) QUICK TOOLBAR & FILTERS
+                            section_heading(ui, "CHECKLIST TALENT", &tp);
+                            draw_toolbar_card(
+                                app,
+                                ui,
+                                &cmp,
+                                &mut checklist_changed,
+                                &mut toast_msg,
+                            );
+
+                            // 4) BUILD CARDS (Extra / Off-Build lives pinned on the dedicated right rail)
+                            if two_col && show_missing && show_obtained {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = gap;
+                                    ui.vertical(|ui| {
+                                        ui.set_width(c_col_w);
+                                        ui.set_max_width(c_col_w);
+                                        ui.spacing_mut().item_spacing.y = 12.0;
+                                        draw_missing_card(
+                                            "Phải lấy TRƯỚC Shrine",
+                                            "Pre-Shrine Missing",
+                                            tp.accent_neg,
+                                            tp.bg_neg,
+                                            &pre_filtered,
+                                            cmp.pre_shrine_missing.len(),
+                                            &mut app.state.manual_acquired_talents,
+                                            &mut checklist_changed,
+                                            c_col_w,
+                                            ui,
+                                            "pre_shrine",
+                                        );
+                                        draw_missing_card(
+                                            "Có thể lấy SAU Shrine",
+                                            "Post-Shrine Obtainable",
+                                            tp.accent_warn,
+                                            tp.bg_warn,
+                                            &post_filtered,
+                                            cmp.post_shrine_obtainable.len(),
+                                            &mut app.state.manual_acquired_talents,
+                                            &mut checklist_changed,
+                                            c_col_w,
+                                            ui,
+                                            "post_shrine",
+                                        );
+                                    });
+                                    ui.vertical(|ui| {
+                                        ui.set_width(c_col_w);
+                                        ui.set_max_width(c_col_w);
+                                        draw_matched_card(
+                                            &matched_filtered,
+                                            cmp.matched.len(),
+                                            &mut app.state.manual_acquired_talents,
+                                            &mut checklist_changed,
+                                            c_col_w,
+                                            ui,
+                                        );
+                                    });
+                                });
+                            } else if two_col && show_missing {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = gap;
+                                    ui.vertical(|ui| {
+                                        ui.set_width(c_col_w);
+                                        ui.set_max_width(c_col_w);
+                                        draw_missing_card(
+                                            "Phải lấy TRƯỚC Shrine",
+                                            "Pre-Shrine Missing",
+                                            tp.accent_neg,
+                                            tp.bg_neg,
+                                            &pre_filtered,
+                                            cmp.pre_shrine_missing.len(),
+                                            &mut app.state.manual_acquired_talents,
+                                            &mut checklist_changed,
+                                            c_col_w,
+                                            ui,
+                                            "pre_shrine",
+                                        );
+                                    });
+                                    ui.vertical(|ui| {
+                                        ui.set_width(c_col_w);
+                                        ui.set_max_width(c_col_w);
+                                        draw_missing_card(
+                                            "Có thể lấy SAU Shrine",
+                                            "Post-Shrine Obtainable",
+                                            tp.accent_warn,
+                                            tp.bg_warn,
+                                            &post_filtered,
+                                            cmp.post_shrine_obtainable.len(),
+                                            &mut app.state.manual_acquired_talents,
+                                            &mut checklist_changed,
+                                            c_col_w,
+                                            ui,
+                                            "post_shrine",
+                                        );
+                                    });
+                                });
+                            } else {
+                                if show_missing {
+                                    draw_missing_card(
+                                        "Phải lấy TRƯỚC Shrine",
+                                        "Pre-Shrine Missing",
+                                        tp.accent_neg,
+                                        tp.bg_neg,
+                                        &pre_filtered,
+                                        cmp.pre_shrine_missing.len(),
+                                        &mut app.state.manual_acquired_talents,
+                                        &mut checklist_changed,
+                                        content_w,
+                                        ui,
+                                        "pre_shrine",
+                                    );
+                                    draw_missing_card(
+                                        "Có thể lấy SAU Shrine",
+                                        "Post-Shrine Obtainable",
+                                        tp.accent_warn,
+                                        tp.bg_warn,
+                                        &post_filtered,
+                                        cmp.post_shrine_obtainable.len(),
+                                        &mut app.state.manual_acquired_talents,
+                                        &mut checklist_changed,
+                                        content_w,
+                                        ui,
+                                        "post_shrine",
+                                    );
+                                }
+                                if show_obtained {
+                                    draw_matched_card(
+                                        &matched_filtered,
+                                        cmp.matched.len(),
+                                        &mut app.state.manual_acquired_talents,
+                                        &mut checklist_changed,
+                                        content_w,
+                                        ui,
+                                    );
+                                }
+                            }
+                            let _ = col_w;
+
+                            ui.add_space(24.0);
+                        });
+                },
+            );
+
+            // DEDICATED FULL-HEIGHT RIGHT RAIL: Lấy dư / Lệch build (always visible on wide screens)
+            ui.allocate_ui_with_layout(
+                Vec2::new(rail_w, total_h),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(rail_w);
+                    ui.set_max_width(rail_w);
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    section_heading(ui, "LẤY DƯ / LỆCH BUILD", &tp);
+                    let list_max_h = (ui.available_height() - 68.0).max(200.0);
+                    draw_extra_card(
+                        &extra_filtered,
+                        cmp.extra_off_build.len(),
+                        rail_w,
+                        list_max_h,
+                        true,
+                        ui,
+                    );
+                },
+            );
+        });
+    } else {
+        // Fallback stacked layout for narrow viewports (< 1040px)
+        let max_w = (total_w - 14.0).max(260.0);
+        let two_col = max_w >= 720.0;
+        let col_w = if two_col { (max_w - gap) * 0.5 } else { max_w };
+
+        ScrollArea::vertical()
+            .id_salt("shrine_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(max_w);
                     ui.set_max_width(max_w);
                     ui.spacing_mut().item_spacing.y = 12.0;
 
-                    // 1) STATUS BANNER & TIMELINE POWER 0 -> 20
                     section_heading(ui, "SHRINE OF ORDER STATUS & POWER TIMELINE", &tp);
-                    draw_status_and_timeline_card(
-                        app,
-                        ui,
-                        &cmp,
-                        &mut checklist_changed,
-                    );
+                    draw_status_and_timeline_card(app, ui, &cmp, &mut checklist_changed);
 
-                    // 2) OCR & MANUAL FALLBACK INPUT
                     section_heading(ui, "QUÉT ẢNH TALENT (OCR OFFLINE / NHẬP TAY)", &tp);
                     draw_ocr_and_input_card(
                         app,
@@ -239,150 +480,65 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                         &mut toast_msg,
                     );
 
-                    // 3) QUICK TOOLBAR & FILTERS
                     section_heading(ui, "CHECKLIST TALENT", &tp);
-                    draw_toolbar_card(
-                        app,
-                        ui,
-                        &cmp,
-                        &mut checklist_changed,
-                        &mut toast_msg,
-                    );
+                    draw_toolbar_card(app, ui, &cmp, &mut checklist_changed, &mut toast_msg);
 
-                    // 4) 4 CATEGORIZED TALENT CARDS
-                    let two_col = max_w >= 760.0;
-                    let gap = 12.0;
-                    let col_w = if two_col { (max_w - gap) * 0.5 } else { max_w };
-
-                    let show_missing = !matches!(app.shrine_ui.filter, ShrineFilter::Obtained);
-                    let show_obtained = !matches!(app.shrine_ui.filter, ShrineFilter::ToObtain);
-                    let q = app.shrine_ui.search_query.trim().to_ascii_lowercase();
-                    let rf = app.shrine_ui.rarity_filter;
-                    let sort_mode = app.shrine_ui.sort_mode;
-                    let matches_filter = |e: &TalentEntry| -> bool {
-                        if !matches_rarity_filter(e, rf) {
-                            return false;
-                        }
-                        if q.is_empty() {
-                            return true;
-                        }
-                        e.name.to_ascii_lowercase().contains(&q)
-                            || e.category.to_ascii_lowercase().contains(&q)
-                            || e.rarity.to_ascii_lowercase().contains(&q)
-                            || e.req_summary.to_ascii_lowercase().contains(&q)
-                    };
-                    let mut pre_filtered: Vec<TalentEntry> =
-                        cmp.pre_shrine_missing.iter().filter(|e| matches_filter(e)).cloned().collect();
-                    let mut post_filtered: Vec<TalentEntry> =
-                        cmp.post_shrine_obtainable.iter().filter(|e| matches_filter(e)).cloned().collect();
-                    let mut matched_filtered: Vec<TalentEntry> =
-                        cmp.matched.iter().filter(|e| matches_filter(e)).cloned().collect();
-                    let mut extra_filtered: Vec<TalentEntry> =
-                        cmp.extra_off_build.iter().filter(|e| matches_filter(e)).cloned().collect();
-                    sort_entries(&mut pre_filtered, sort_mode);
-                    sort_entries(&mut post_filtered, sort_mode);
-                    sort_entries(&mut matched_filtered, sort_mode);
-                    sort_entries(&mut extra_filtered, sort_mode);
-
-                    if two_col {
-                        if show_missing && show_obtained {
-                            // Intuitive 2-column split: LEFT = Cần lấy (TODO), RIGHT = Đã có & Lấy dư (DONE / EXTRA)
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    ui.spacing_mut().item_spacing.y = 12.0;
-                                    draw_missing_card(
-                                        "Phải lấy TRƯỚC Shrine",
-                                        "Pre-Shrine Missing",
-                                        tp.accent_neg,
-                                        tp.bg_neg,
-                                        &pre_filtered,
-                                        cmp.pre_shrine_missing.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                        "pre_shrine",
-                                    );
-                                    draw_missing_card(
-                                        "Có thể lấy SAU Shrine",
-                                        "Post-Shrine Obtainable",
-                                        tp.accent_warn,
-                                        tp.bg_warn,
-                                        &post_filtered,
-                                        cmp.post_shrine_obtainable.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                        "post_shrine",
-                                    );
-                                });
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    ui.spacing_mut().item_spacing.y = 12.0;
-                                    draw_matched_card(
-                                        &matched_filtered,
-                                        cmp.matched.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                    );
-                                    draw_extra_card(&extra_filtered, cmp.extra_off_build.len(), ui);
-                                });
+                    if two_col && show_missing && show_obtained {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            ui.vertical(|ui| {
+                                ui.set_width(col_w);
+                                ui.set_max_width(col_w);
+                                ui.spacing_mut().item_spacing.y = 12.0;
+                                draw_missing_card(
+                                    "Phải lấy TRƯỚC Shrine",
+                                    "Pre-Shrine Missing",
+                                    tp.accent_neg,
+                                    tp.bg_neg,
+                                    &pre_filtered,
+                                    cmp.pre_shrine_missing.len(),
+                                    &mut app.state.manual_acquired_talents,
+                                    &mut checklist_changed,
+                                    col_w,
+                                    ui,
+                                    "pre_shrine",
+                                );
+                                draw_missing_card(
+                                    "Có thể lấy SAU Shrine",
+                                    "Post-Shrine Obtainable",
+                                    tp.accent_warn,
+                                    tp.bg_warn,
+                                    &post_filtered,
+                                    cmp.post_shrine_obtainable.len(),
+                                    &mut app.state.manual_acquired_talents,
+                                    &mut checklist_changed,
+                                    col_w,
+                                    ui,
+                                    "post_shrine",
+                                );
                             });
-                        } else if show_missing {
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    draw_missing_card(
-                                        "Phải lấy TRƯỚC Shrine",
-                                        "Pre-Shrine Missing",
-                                        tp.accent_neg,
-                                        tp.bg_neg,
-                                        &pre_filtered,
-                                        cmp.pre_shrine_missing.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                        "pre_shrine",
-                                    );
-                                });
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    draw_missing_card(
-                                        "Có thể lấy SAU Shrine",
-                                        "Post-Shrine Obtainable",
-                                        tp.accent_warn,
-                                        tp.bg_warn,
-                                        &post_filtered,
-                                        cmp.post_shrine_obtainable.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                        "post_shrine",
-                                    );
-                                });
+                            ui.vertical(|ui| {
+                                ui.set_width(col_w);
+                                ui.set_max_width(col_w);
+                                ui.spacing_mut().item_spacing.y = 12.0;
+                                draw_matched_card(
+                                    &matched_filtered,
+                                    cmp.matched.len(),
+                                    &mut app.state.manual_acquired_talents,
+                                    &mut checklist_changed,
+                                    col_w,
+                                    ui,
+                                );
+                                draw_extra_card(
+                                    &extra_filtered,
+                                    cmp.extra_off_build.len(),
+                                    col_w,
+                                    460.0,
+                                    false,
+                                    ui,
+                                );
                             });
-                        } else {
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    draw_matched_card(
-                                        &matched_filtered,
-                                        cmp.matched.len(),
-                                        &mut app.state.manual_acquired_talents,
-                                        &mut checklist_changed,
-                                        ui,
-                                    );
-                                });
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    draw_extra_card(&extra_filtered, cmp.extra_off_build.len(), ui);
-                                });
-                            });
-                        }
+                        });
                     } else {
                         if show_missing {
                             draw_missing_card(
@@ -394,6 +550,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                 cmp.pre_shrine_missing.len(),
                                 &mut app.state.manual_acquired_talents,
                                 &mut checklist_changed,
+                                max_w,
                                 ui,
                                 "pre_shrine",
                             );
@@ -406,6 +563,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                 cmp.post_shrine_obtainable.len(),
                                 &mut app.state.manual_acquired_talents,
                                 &mut checklist_changed,
+                                max_w,
                                 ui,
                                 "post_shrine",
                             );
@@ -416,16 +574,24 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                 cmp.matched.len(),
                                 &mut app.state.manual_acquired_talents,
                                 &mut checklist_changed,
+                                max_w,
                                 ui,
                             );
-                            draw_extra_card(&extra_filtered, cmp.extra_off_build.len(), ui);
+                            draw_extra_card(
+                                &extra_filtered,
+                                cmp.extra_off_build.len(),
+                                max_w,
+                                460.0,
+                                false,
+                                ui,
+                            );
                         }
                     }
 
                     ui.add_space(24.0);
                 });
             });
-        });
+    }
 
     if pick_imgs {
         match app.shrine_ui.pick_images() {
@@ -1671,12 +1837,16 @@ fn draw_missing_card(
     total_count: usize,
     manual_set: &mut std::collections::BTreeSet<String>,
     checklist_changed: &mut bool,
+    card_w: f32,
     ui: &mut egui::Ui,
     id_salt: &str,
 ) {
     let tp = pal();
+    let inner_w = (card_w - 26.0).max(160.0);
+    let scroll_w = (inner_w - 14.0).max(140.0);
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
-        ui.set_width(ui.available_width().max(200.0));
+        ui.set_width(inner_w);
+        ui.set_max_width(inner_w);
         ui.spacing_mut().item_spacing.y = 6.0;
         card_title_bar(ui, title, subtitle, accent, badge_bg, entries.len(), total_count, &tp);
         wiki_divider(ui, &tp);
@@ -1704,7 +1874,10 @@ fn draw_missing_card(
             ScrollArea::vertical()
                 .id_salt(("shrine_list", id_salt))
                 .max_height(460.0)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    ui.set_width(scroll_w);
+                    ui.set_max_width(scroll_w);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (idx, e) in entries.iter().enumerate() {
                         if idx > 0 {
@@ -1721,10 +1894,12 @@ fn draw_missing_card(
                             .fill(row_bg)
                             .inner_margin(Margin::symmetric(8.0, 6.0))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                let row_inner_w = (scroll_w - 16.0).max(120.0);
+                                ui.set_width(row_inner_w);
+                                ui.set_max_width(row_inner_w);
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
-                                    let row_avail = ui.available_width();
+                                    let row_avail = row_inner_w;
                                     let has_rarity =
                                         !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
                                     let req_w = if e.req_summary.is_empty() {
@@ -1903,11 +2078,15 @@ fn draw_matched_card(
     total_count: usize,
     manual_set: &mut std::collections::BTreeSet<String>,
     checklist_changed: &mut bool,
+    card_w: f32,
     ui: &mut egui::Ui,
 ) {
     let tp = pal();
+    let inner_w = (card_w - 26.0).max(160.0);
+    let scroll_w = (inner_w - 14.0).max(140.0);
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
-        ui.set_width(ui.available_width().max(200.0));
+        ui.set_width(inner_w);
+        ui.set_max_width(inner_w);
         ui.spacing_mut().item_spacing.y = 6.0;
         card_title_bar(
             ui,
@@ -1935,7 +2114,10 @@ fn draw_matched_card(
             ScrollArea::vertical()
                 .id_salt("shrine_list_matched")
                 .max_height(460.0)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    ui.set_width(scroll_w);
+                    ui.set_max_width(scroll_w);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (idx, e) in entries.iter().enumerate() {
                         if idx > 0 {
@@ -1956,10 +2138,12 @@ fn draw_matched_card(
                             .fill(row_bg)
                             .inner_margin(Margin::symmetric(8.0, 5.5))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                let row_inner_w = (scroll_w - 16.0).max(120.0);
+                                ui.set_width(row_inner_w);
+                                ui.set_max_width(row_inner_w);
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
-                                    let row_avail = ui.available_width();
+                                    let row_avail = row_inner_w;
                                     let tags_reserve = match (e.acquired_manually, e.acquired_scanned) {
                                         (true, true) => 146.0,
                                         (true, false) => 96.0,
@@ -2124,10 +2308,20 @@ fn draw_matched_card(
     });
 }
 
-fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::Ui) {
+fn draw_extra_card(
+    entries: &[TalentEntry],
+    total_count: usize,
+    card_w: f32,
+    list_max_h: f32,
+    wrap_names: bool,
+    ui: &mut egui::Ui,
+) {
     let tp = pal();
+    let inner_w = (card_w - 26.0).max(160.0);
+    let scroll_w = (inner_w - 14.0).max(140.0);
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
-        ui.set_width(ui.available_width().max(200.0));
+        ui.set_width(inner_w);
+        ui.set_max_width(inner_w);
         ui.spacing_mut().item_spacing.y = 6.0;
         card_title_bar(
             ui,
@@ -2153,8 +2347,11 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
         } else {
             ScrollArea::vertical()
                 .id_salt("shrine_list_extra")
-                .max_height(460.0)
+                .max_height(list_max_h)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    ui.set_width(scroll_w);
+                    ui.set_max_width(scroll_w);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (idx, e) in entries.iter().enumerate() {
                         if idx > 0 {
@@ -2172,86 +2369,19 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                             .fill(row_bg)
                             .inner_margin(Margin::symmetric(8.0, 5.5))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    let row_avail = ui.available_width();
-                                    let has_rarity =
-                                        !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
-                                    let cat_w = if e.category.is_empty() {
-                                        0.0
-                                    } else {
-                                        (e.category.len() as f32 * 5.6 + 16.0).clamp(52.0, 112.0)
-                                    };
-                                    let rar_w = if has_rarity {
-                                        (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
-                                    } else {
-                                        0.0
-                                    };
-                                    let tags_reserve = cat_w
-                                        + rar_w
-                                        + if cat_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
-                                    let name_col_w = (row_avail - tags_reserve - 10.0).max(80.0);
-                                    ui.allocate_ui_with_layout(
-                                        Vec2::new(name_col_w, 28.0),
-                                        Layout::top_down(Align::Min),
-                                        |ui| {
-                                            ui.set_width(name_col_w);
-                                            ui.set_max_width(name_col_w);
-                                            ui.spacing_mut().item_spacing.y = 1.0;
-                                            let name_resp = ui
-                                                .add(
-                                                    egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
-                                                        .truncate()
-                                                        .sense(Sense::hover()),
-                                                )
-                                                .on_hover_ui(|ui| {
-                                                    show_talent_tooltip(
-                                                        ui,
-                                                        e,
-                                                        "Lấy dư / Off-Build",
-                                                        tp.accent_warn,
-                                                        action_hint,
-                                                        &tp,
-                                                    );
-                                                });
-                                            if name_resp.hovered() {
-                                                child_hovered = true;
-                                            }
-                                            let sub_resp = ui
-                                                .add(
-                                                    egui::Label::new(
-                                                        RichText::new(&e.reason)
-                                                            .size(9.5)
-                                                            .color(tp.text_muted),
-                                                    )
-                                                    .truncate()
+                                let row_inner_w = (scroll_w - 16.0).max(120.0);
+                                ui.set_width(row_inner_w);
+                                ui.set_max_width(row_inner_w);
+                                let has_rarity =
+                                    !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
+                                if wrap_names {
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.5;
+                                        let name_resp = ui
+                                            .add(
+                                                egui::Label::new(rt_bold(&e.name, 11.2, tp.text_main))
+                                                    .wrap()
                                                     .sense(Sense::hover()),
-                                                )
-                                                .on_hover_ui(|ui| {
-                                                    show_talent_tooltip(
-                                                        ui,
-                                                        e,
-                                                        "Lấy dư / Off-Build",
-                                                        tp.accent_warn,
-                                                        action_hint,
-                                                        &tp,
-                                                    );
-                                                });
-                                            if sub_resp.hovered() {
-                                                child_hovered = true;
-                                            }
-                                        },
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
-                                        if !e.category.is_empty() {
-                                            let tr = mini_tag(
-                                                ui,
-                                                &e.category,
-                                                tp.text_muted,
-                                                tp.bg_input,
-                                                tp.divider,
-                                                tp.rounding,
                                             )
                                             .on_hover_ui(|ui| {
                                                 show_talent_tooltip(
@@ -2263,19 +2393,18 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                                                     &tp,
                                                 );
                                             });
-                                            if tr.hovered() {
-                                                child_hovered = true;
-                                            }
+                                        if name_resp.hovered() {
+                                            child_hovered = true;
                                         }
-                                        if has_rarity {
-                                            let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
-                                            let tr = mini_tag(
-                                                ui,
-                                                &e.rarity,
-                                                rfg,
-                                                rbg,
-                                                rfg.linear_multiply(0.45),
-                                                tp.rounding,
+                                        let sub_resp = ui
+                                            .add(
+                                                egui::Label::new(
+                                                    RichText::new(&e.reason)
+                                                        .size(9.5)
+                                                        .color(tp.text_muted),
+                                                )
+                                                .wrap()
+                                                .sense(Sense::hover()),
                                             )
                                             .on_hover_ui(|ui| {
                                                 show_talent_tooltip(
@@ -2287,12 +2416,182 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                                                     &tp,
                                                 );
                                             });
-                                            if tr.hovered() {
-                                                child_hovered = true;
-                                            }
+                                        if sub_resp.hovered() {
+                                            child_hovered = true;
+                                        }
+                                        if has_rarity || !e.category.is_empty() {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                                if has_rarity {
+                                                    let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
+                                                    let tr = mini_tag(
+                                                        ui,
+                                                        &e.rarity,
+                                                        rfg,
+                                                        rbg,
+                                                        rfg.linear_multiply(0.45),
+                                                        tp.rounding,
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            "Lấy dư / Off-Build",
+                                                            tp.accent_warn,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                    if tr.hovered() {
+                                                        child_hovered = true;
+                                                    }
+                                                }
+                                                if !e.category.is_empty() {
+                                                    let tr = mini_tag(
+                                                        ui,
+                                                        &e.category,
+                                                        tp.text_muted,
+                                                        tp.bg_input,
+                                                        tp.divider,
+                                                        tp.rounding,
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            "Lấy dư / Off-Build",
+                                                            tp.accent_warn,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                    if tr.hovered() {
+                                                        child_hovered = true;
+                                                    }
+                                                }
+                                            });
                                         }
                                     });
-                                });
+                                } else {
+                                    ui.horizontal(|ui| {
+                                        let row_avail = row_inner_w;
+                                        let cat_w = if e.category.is_empty() {
+                                            0.0
+                                        } else {
+                                            (e.category.len() as f32 * 5.6 + 16.0).clamp(52.0, 112.0)
+                                        };
+                                        let rar_w = if has_rarity {
+                                            (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
+                                        } else {
+                                            0.0
+                                        };
+                                        let tags_reserve = cat_w
+                                            + rar_w
+                                            + if cat_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
+                                        let name_col_w = (row_avail - tags_reserve - 10.0).max(80.0);
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(name_col_w, 28.0),
+                                            Layout::top_down(Align::Min),
+                                            |ui| {
+                                                ui.set_width(name_col_w);
+                                                ui.set_max_width(name_col_w);
+                                                ui.spacing_mut().item_spacing.y = 1.0;
+                                                let name_resp = ui
+                                                    .add(
+                                                        egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
+                                                            .truncate()
+                                                            .sense(Sense::hover()),
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            "Lấy dư / Off-Build",
+                                                            tp.accent_warn,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                if name_resp.hovered() {
+                                                    child_hovered = true;
+                                                }
+                                                let sub_resp = ui
+                                                    .add(
+                                                        egui::Label::new(
+                                                            RichText::new(&e.reason)
+                                                                .size(9.5)
+                                                                .color(tp.text_muted),
+                                                        )
+                                                        .truncate()
+                                                        .sense(Sense::hover()),
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            "Lấy dư / Off-Build",
+                                                            tp.accent_warn,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                if sub_resp.hovered() {
+                                                    child_hovered = true;
+                                                }
+                                            },
+                                        );
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            ui.spacing_mut().item_spacing.x = 4.0;
+                                            if !e.category.is_empty() {
+                                                let tr = mini_tag(
+                                                    ui,
+                                                    &e.category,
+                                                    tp.text_muted,
+                                                    tp.bg_input,
+                                                    tp.divider,
+                                                    tp.rounding,
+                                                )
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        "Lấy dư / Off-Build",
+                                                        tp.accent_warn,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                                if tr.hovered() {
+                                                    child_hovered = true;
+                                                }
+                                            }
+                                            if has_rarity {
+                                                let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
+                                                let tr = mini_tag(
+                                                    ui,
+                                                    &e.rarity,
+                                                    rfg,
+                                                    rbg,
+                                                    rfg.linear_multiply(0.45),
+                                                    tp.rounding,
+                                                )
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        "Lấy dư / Off-Build",
+                                                        tp.accent_warn,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                                if tr.hovered() {
+                                                    child_hovered = true;
+                                                }
+                                            }
+                                        });
+                                    });
+                                }
                             });
                         let r = resp.response.rect;
                         ui.painter().rect_filled(

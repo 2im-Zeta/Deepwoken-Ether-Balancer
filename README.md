@@ -17,20 +17,20 @@
 - **Lưu trữ cục bộ an toàn** (không mất dữ liệu khi cập nhật phiên bản mới):
   - Presets: `%AppData%\DeepwokenEtherBalancer\presets\presets.json` *(tự tạo bản sao lưu `.corrupt.<ts>.bak` nếu file bị hỏng)*.
   - Theme & hình nền: `%AppData%\DeepwokenEtherBalancer\theme.json` *(tự giữ nguyên cấu hình ảnh/GIF/video khi migrate)*.
-  - Shrine OCR & tiến độ đánh dấu tay: `%AppData%\ZetaDeepwokenTool\shrine_config.json` & `shrine_progress.json`.
+  - Shrine OCR, tiến độ đánh dấu tay & `Progress`: `%AppData%\ZetaDeepwokenTool\shrine_config.json`, `shrine_progress.json` & `progress_state.json`.
 
 ---
 
-## Giao diện & Bố cục (`v3.7.0`)
+## Giao diện & Bố cục (`v3.8.0`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
-  - Dòng 1: Tên build cỡ lớn (sửa trực tiếp), badge `Builder`, pill phiên bản/update và dải nút phẳng: `Link Builder`, `Import .json`, `Auto-Tune`, `Presets`, `Theme`, `Wiki`, `Reset`, `Thêm...`.
+  - Dòng 1: Tên build cỡ lớn (sửa trực tiếp), badge `Builder`, pill phiên bản/update và dải nút phẳng: `Link Builder`, `Import .json`, `Auto-Tune`, `Presets`, `Theme`, `Wiki`, `Progress`, `Reset`, `Thêm...`.
   - Dòng 2: `Max Ether | Max Tempo | Ngân sách Combo | Ether dự phòng`.
   - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Talents`** | **`Mantras`** | **`Simulator`** | **`Summary`**.
-- **Quick Wiki Inspector Sidebar (bên phải, bật/tắt bằng nút `Wiki`)**:
-  - **Hover xem trước tức thì** (debounce `125ms`, đổi màu & gạch chân dòng đang hover ở `Mantras`, `Summary`, `Equipment` & modal Equipment).
-  - Click để ghim vào `RECENT`; nút **`Ghim` / `Bỏ ghim`** ngay trên header Wiki để khóa cố định.
+- **Quick Wiki & `Progress` Right-Side Drawers (bên phải, bật/tắt loại trừ lẫn nhau)**:
+  - **`Wiki`**: hover xem trước tức thì (`125ms` debounce), click ghim `RECENT`, nút **`Ghim` / `Bỏ ghim`**.
+  - **`Progress`** (giống `deepwoken.co`): 4 tab **`Plan | Talents | Live | Me`** — lộ trình `P1..=P20`, `Shrine of Order`, `After P20 Shrine of Chance` (`5/10 Knowledge`), `Ace`, bảng `Stats` từng Power, xác suất ước tính, đồng bộ tick với tab `Talents`, `Live` dùng `Ctrl+V`/kéo-thả + Windows OCR offline + nút **`Pop out`** Always-On-Top (không stream video Roblox), `Me` hỗ trợ `Paste from game`. *(Đã sửa lỗi vẽ `LayerId::background()` sau `SidePanel::right` ở `v3.7.0` khiến sidebar bị che đen.)*
 
 ---
 
@@ -61,7 +61,8 @@
 
 ### 5. `Talents` (`Shrine`) — Shrine of Order Talent Checker
 - **Timeline `Power 0 → 20` & Pre-Shrine Stat Drop Strip**: nút `<` / `>`, chấm tròn `Power X`, hình thoi tím mốc `shrine_power`, bấm số để nhảy Power, cảnh báo khi `current_power >= shrine_power` mà vẫn thiếu Pre-Shrine; dải pill **Stat Drop** (`FTD 90→65`, `AGI 45→25`, sắp xếp giảm dần theo mức tụt) giúp nhìn ngay lý do talent Pre-Shrine khẩn cấp.
-- **Quét ảnh OCR Offline & Quản lý talent đã quét**: chọn nhiều ảnh (`rfd`), **kéo-thả file ảnh trực tiếp vào tab**, dán ảnh chụp màn hình bằng **`Ctrl+V`** (bắt cạnh lên Win32 nên không còn bị `egui-winit` nuốt phím khi clipboard chỉ có ảnh) hoặc **`Ctrl+C` file ảnh từ Explorer (`CF_HDROP`)**; tải & tạo **thumbnail preview bất đồng bộ** (`Xóa hết ảnh`, click để mở **cửa sổ phóng to Zoom**), tự sửa alpha toàn `0`, retry khi clipboard bận và báo lỗi rõ từng trường hợp. Quét bằng **Windows OCR tích hợp (`Windows.Media.Ocr`) 100% offline** (không cần API Key, không kết nối mạng, tự đảo màu nền tối Deepwoken + upscale 2× cho ảnh nhỏ, dọn file tạm bằng RAII `TempFileGuard`, chạy ẩn `CREATE_NO_WINDOW`), tự tách nhiễu OCR và chống trùng lặp chồng lấn bằng `dedupe_scanned_talents` (`strsim`: `Jaro-Winkler` + `Levenshtein`). Mục **`Tùy chọn OCR`** gọn nhẹ chỉ gồm **`Lọc Origin/Aspect/Echo/Quest`** và thanh trượt **`Ngưỡng fuzzy`**; khung lỗi có nút `×` để đóng và giữ nguyên độ tương phản nút disabled + sửa lỗi glyph `?`. Khu vực **`Quản lý talent đã quét (N)`** có thể thu gọn, hiển thị từng chip xóa lẻ (`Ghost ×`) kèm ô **`Thêm 1 talent...`** (`Enter` để thêm).
+- **Cột phải cố định cho `Lấy dư / Lệch build` (`Extra / Off-Build`)**: trên màn hình rộng (`>= 1040px`), bảng này nằm cố định dọc hết chiều cao bên phải tab `Talents` (cuộn độc lập, tự xuống dòng tên dài, khóa chiều rộng không tràn mép phải) để dễ thấy ngay mọi talent dư mà không cần cuộn xuống đáy.
+- **Quét ảnh OCR Offline & Quản lý talent đã quét**: chọn nhiều ảnh (`rfd`), **kéo-thả file ảnh trực tiếp vào tab**, dán ảnh chụp màn hình bằng **`Ctrl+V`** (bắt cạnh lên Win32 nên không còn bị `egui-winit` nuốt phím khi clipboard chỉ có ảnh) hoặc **`Ctrl+C` file ảnh từ Explorer (`CF_HDROP`)**; tải & tạo **thumbnail preview bất đồng bộ** (`Xóa hết ảnh`, click để mở **cửa sổ phóng to Zoom**), tự sửa alpha toàn `0`, retry khi clipboard bận và báo lỗi rõ từng trường hợp. Quét bằng **Windows OCR tích hợp (`Windows.Media.Ocr`) 100% offline** (không cần API Key, không kết nối mạng, tự đảo màu nền tối Deepwoken + upscale 2× cho ảnh nhỏ, dọn file tạm bằng RAII `TempFileGuard`, chạy ẩn `CREATE_NO_WINDOW`), **tự tách các ô talent nằm cùng hàng ngang theo khoảng cách bounding-box (`$line.Words`) và tách chuỗi gộp dựa trên DB `973` talent** (trong khi chế độ **`Đọc Stats`** của `Progress -> Live` vẫn giữ nguyên từng dòng), lọc nhiễu biểu tượng và chống trùng lặp chồng lấn bằng `dedupe_scanned_talents` (`strsim`: `Jaro-Winkler` + `Levenshtein`). Mục **`Tùy chọn OCR`** gọn nhẹ chỉ gồm **`Lọc Origin/Aspect/Echo/Quest`** và thanh trượt **`Ngưỡng fuzzy`**; khung lỗi có nút `×` để đóng và giữ nguyên độ tương phản nút disabled + sửa lỗi glyph `?`. Khu vực **`Quản lý talent đã quét (N)`** có thể thu gọn, hiển thị từng chip xóa lẻ (`Ghost ×`) kèm ô **`Thêm 1 talent...`** (`Enter` để thêm).
 - **Checklist, Bộ lọc độ hiếm & Tooltip mô tả**: tick `[ ] Đã lấy` ngay ở Pre-Shrine / Post-Shrine để chuyển sang `Matched` kèm nhãn `[Đánh dấu tay]`; tự động lọc talent non-power theo cả `category` lẫn `rarity` (`Equipment`, `Oath`, `Outfit`, `Weapon`, `Origin`, `Aspect`, `Echo`, `Quest`, ...). Bộ lọc `Tất cả` / `To obtain` / `Obtained`, **lọc độ hiếm** (`Mọi độ hiếm` | `Common` | `Rare` | `Advanced`), **sắp xếp** (`A→Z` | `Yêu cầu stat` | `Độ hiếm`), tìm kiếm nhanh, hover xem **tooltip chi tiết kèm mô tả chính thức (`desc`)**, độ hiếm, category, stat reqs, lý do Pre/Post & điểm khớp OCR. Thanh công cụ có đủ nút **`Tick hết Pre-Shrine`**, **`Tick hết Post-Shrine`**, **`Bỏ tick tay`**, **`Copy Checklist`**, và **`Copy còn thiếu`** (xuất riêng danh sách Pre/Post còn thiếu cho Discord).
 - **Bloodless & `Cryonis` mở rộng**: hỗ trợ `Songchant (0–6)`, `Stat hệ (0–100)`, `Cryonis (-40% E trên băng)` và hiển thị các talent đặc biệt (`A World Without Song`, `Ether Absorption`, `Ether Overdrive`, `Ether Proselyte`, `Saint's Overload`).
 

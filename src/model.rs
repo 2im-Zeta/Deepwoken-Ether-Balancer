@@ -377,6 +377,8 @@ pub struct BuildState {
     #[serde(default)]
     pub post_shrine_stats: BTreeMap<String, i32>,
     #[serde(default)]
+    pub final_stats: BTreeMap<String, i32>,
+    #[serde(default)]
     pub has_pre_shrine: bool,
     #[serde(default = "default_shrine_power")]
     pub shrine_power: i32,
@@ -455,6 +457,7 @@ impl Default for BuildState {
             equipment_summary: None,
             pre_shrine_stats: BTreeMap::new(),
             post_shrine_stats: BTreeMap::new(),
+            final_stats: BTreeMap::new(),
             has_pre_shrine: false,
             shrine_power: 8,
             current_power: 1,
@@ -1311,6 +1314,21 @@ impl BuildState {
         let shrine_ext = crate::shrine::extract_shrine_from_builder_json(&obj);
         self.pre_shrine_stats = shrine_ext.pre_shrine_stats;
         self.post_shrine_stats = shrine_ext.post_shrine_stats;
+        self.final_stats.clear();
+        if let Some(attrs) = obj.get("attributes").and_then(|v| v.as_object()) {
+            for grp in ["base", "weapon", "attunement"] {
+                if let Some(sub) = attrs.get(grp).and_then(|v| v.as_object()) {
+                    for (k, v) in sub {
+                        let n = v
+                            .as_i64()
+                            .or_else(|| v.as_f64().map(|f| f as i64))
+                            .unwrap_or(0) as i32;
+                        self.final_stats
+                            .insert(crate::shrine::canonical_stat_key(k), n);
+                    }
+                }
+            }
+        }
         self.has_pre_shrine = shrine_ext.has_pre_shrine;
         if shrine_ext.has_pre_shrine {
             self.shrine_power = shrine_ext.shrine_power;

@@ -1,6 +1,7 @@
 pub mod compare;
 pub mod mantras;
 pub mod modals;
+pub mod progress;
 pub mod setup;
 pub mod shrine;
 pub mod simulator;
@@ -341,6 +342,27 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 .clicked()
             {
                 app.show_wiki_sidebar = !app.show_wiki_sidebar;
+                if app.show_wiki_sidebar {
+                    app.show_progress_sidebar = false;
+                }
+            }
+        };
+        let btn_progress = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            let prog_on = app.show_progress_sidebar;
+            if ui
+                .add(flat_btn(
+                    rt_bold("Progress", 11.0, if prog_on { tp.header_text } else { tp.text_main }),
+                    if prog_on { tp.header_bg } else { tp.bg_input },
+                    tp.border_outer,
+                    tp.rounding,
+                ))
+                .on_hover_text("Ẩn / hiện khung Progress (Power-by-Power) bên phải")
+                .clicked()
+            {
+                app.show_progress_sidebar = !app.show_progress_sidebar;
+                if app.show_progress_sidebar {
+                    app.show_wiki_sidebar = false;
+                }
             }
         };
         let btn_reset = |app: &mut BalancerApp, ui: &mut egui::Ui| {
@@ -393,6 +415,7 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     btn_more(app, ui);
                     btn_reset(app, ui);
+                    btn_progress(app, ui);
                     btn_wiki(app, ui);
                     btn_theme(app, ui);
                     btn_presets(app, ui);
@@ -414,6 +437,7 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 btn_presets(app, ui);
                 btn_theme(app, ui);
                 btn_wiki(app, ui);
+                btn_progress(app, ui);
                 btn_reset(app, ui);
                 btn_more(app, ui);
             });
