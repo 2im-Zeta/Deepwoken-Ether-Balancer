@@ -1,9 +1,11 @@
-use crate::ui::BuildMetrics;
+use crate::theme::{show_double_border_card, wiki_divider};
+use crate::ui::{flat_btn, BuildMetrics};
 use crate::*;
 
 pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
+    let tp = pal();
     let avail = ui.available_width();
-    let max_w = avail.min(1260.0);
+    let max_w = avail.min(1220.0);
 
     ScrollArea::vertical()
         .id_salt("sim_scroll")
@@ -16,10 +18,12 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 }
                 ui.vertical(|ui| {
                     ui.set_width(max_w);
-                    ui.spacing_mut().item_spacing.y = 14.0;
+                    ui.spacing_mut().item_spacing.y = 12.0;
 
-                    let two_col = max_w >= 820.0;
-                    let gap = 14.0;
+                    sim_section_heading(ui, "ETHER & TEMPO SIMULATION", &tp);
+
+                    let two_col = max_w >= 760.0;
+                    let gap = 12.0;
                     let col_w = if two_col { (max_w - gap) * 0.5 } else { max_w };
 
                     if two_col {
@@ -27,13 +31,13 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             ui.spacing_mut().item_spacing.x = gap;
                             ui.vertical(|ui| {
                                 ui.set_width(col_w);
-                                ui.spacing_mut().item_spacing.y = 14.0;
+                                ui.spacing_mut().item_spacing.y = 12.0;
                                 draw_combo_overview_card(app, ui, m);
                                 draw_feint_card(app, ui, m);
                             });
                             ui.vertical(|ui| {
                                 ui.set_width(col_w);
-                                ui.spacing_mut().item_spacing.y = 14.0;
+                                ui.spacing_mut().item_spacing.y = 12.0;
                                 draw_tempo_vent_card(app, ui, m);
                                 draw_bloodless_card(app, ui, m);
                             });
@@ -45,37 +49,46 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         draw_bloodless_card(app, ui, m);
                     }
 
-                    // Full-width Smart Tips card
+                    sim_section_heading(ui, "OPTIMIZATION TIPS", &tp);
                     draw_smart_tips_card(app, ui, m);
-                    ui.add_space(12.0);
+                    ui.add_space(18.0);
                 });
             });
         });
+}
+
+fn sim_section_heading(ui: &mut egui::Ui, label: &str, tp: &theme::ThemePalette) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label(rt_bold(label, 11.0, tp.canvas_text));
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(10.0), 1.0), Sense::hover());
+        ui.painter().rect_filled(r, Rounding::ZERO, tp.canvas_text_muted.linear_multiply(0.35));
+    });
 }
 
 fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
     let tp = pal();
     let (v_color, v_bg, v_title, v_desc) = if m.selected.is_empty() {
         (
-            tp.accent,
-            BG_CARD,
+            tp.text_main,
+            tp.bg_card,
             "Chưa chọn Mantra",
-            "Sang tab \"Danh sách Mantra\" để chọn chiêu hoặc bấm Import .json.".to_string(),
+            "Sang tab \"Mantras\" để chọn chiêu hoặc bấm Import .json.".to_string(),
         )
     } else if m.combat_selected.is_empty() {
         (
-            TEXT_MUTED,
-            BG_CARD,
+            tp.text_muted,
+            tp.bg_card,
             "Chỉ có Wisp (ngoài combat)",
-            "Wisp đang được bỏ qua vì chỉ cast 1 lần ngoài combat rồi hồi Ether ngay. Thêm Mantra combat hoặc tắt \"Bỏ qua Wisp\" trong tab Build & Chỉ số.".to_string(),
+            "Wisp đang được bỏ qua vì chỉ cast 1 lần ngoài combat rồi hồi Ether ngay. Thêm Mantra combat hoặc tắt \"Bỏ qua Wisp\" trong Setup.".to_string(),
         )
     } else if m.combo_cost > m.max_ether
         || m.heavy_count > m.heavy_limit + 1
         || (m.combo_cost > m.combo_budget && m.heavy_count > m.heavy_limit)
     {
         (
-            ACCENT_ROSE,
-            BG_ROSE,
+            tp.accent_neg,
+            tp.bg_neg,
             "Quá tốn Ether!",
             format!(
                 "Chuỗi {} tốn {} E (vượt ngân sách {} E sau khi chừa {} E dự phòng) và có {} chiêu nặng.",
@@ -88,8 +101,8 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
         )
     } else if m.combo_cost > m.combo_budget || m.heavy_count >= m.heavy_limit.max(1) {
         (
-            ACCENT_AMBER,
-            BG_AMBER,
+            tp.accent_warn,
+            tp.bg_warn,
             "Cân bằng (có đột biến)",
             format!(
                 "Bạn có {}/{} chiêu nặng — giữ Tempo cao và hạn chế xả chiêu nặng ngay sau khi Vent.",
@@ -98,8 +111,8 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
         )
     } else {
         (
-            ACCENT_GREEN,
-            BG_GREEN,
+            tp.accent_pos,
+            tp.bg_pos,
             "Ổn định & tiết kiệm!",
             format!(
                 "Chuỗi combo chỉ chiếm {}% Max Ether, vẫn dư {} E cho Mobility hoặc phản công.",
@@ -109,44 +122,47 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
         )
     };
 
-    card_frame(v_bg, v_color.linear_multiply(0.55)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
+        ui.set_width(ui.available_width().max(200.0));
+        ui.spacing_mut().item_spacing.y = 7.0;
+
         ui.horizontal(|ui| {
-            let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            ui.painter().circle_filled(dot_rect.center(), 5.0, v_color);
-            ui.label(rt_bold(v_title, 15.0, v_color));
+            let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+            ui.painter().rect_filled(dot_rect.shrink(1.5), Rounding::same(1.0), v_color);
+            ui.label(rt_bold("Ngân sách Combo", 13.0, tp.text_main));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 Frame::none()
-                    .fill(tp.bg_input)
-                    .stroke(Stroke::new(1.0_f32, tp.border))
-                    .rounding(Rounding::same(10.0))
-                    .inner_margin(Margin::symmetric(8.0, 2.0))
+                    .fill(v_bg)
+                    .stroke(Stroke::new(1.0_f32, v_color.linear_multiply(0.6)))
+                    .rounding(Rounding::same(tp.rounding))
+                    .inner_margin(Margin::symmetric(7.0, 2.0))
                     .show(ui, |ui| {
-                        ui.label(rt_bold(app.state.tier_label(), 10.5, TEXT_MUTED));
+                        ui.label(rt_bold(v_title, 10.0, v_color));
                     });
             });
         });
 
-        ui.label(RichText::new(v_desc).size(11.5).color(TEXT_MAIN));
+        ui.label(RichText::new(v_desc).size(11.0).color(tp.text_muted));
+        wiki_divider(ui, &tp);
 
         // Gauge header
         ui.horizontal(|ui| {
             ui.label(rt_bold(
-                format!("Combo: {} / {} E", m.combo_cost, m.combo_budget),
-                11.5,
-                TEXT_MAIN,
+                format!("Combo: {} / {} E ({})", m.combo_cost, m.combo_budget, app.state.tier_label()),
+                11.0,
+                tp.text_main,
             ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(rt_bold(format!("{}%", m.pct_of_max), 12.0, v_color));
             });
         });
 
-        // Painted progress bar with reserve marker
+        // Engraved progress bar with reserve marker
         let gw = ui.available_width();
         let (grect, _) = ui.allocate_exact_size(Vec2::new(gw, 14.0), Sense::hover());
         let gp = ui.painter();
-        gp.rect_filled(grect, Rounding::same(7.0), tp.bg_input);
-        gp.rect_stroke(grect, Rounding::same(7.0), Stroke::new(1.0_f32, tp.border));
+        gp.rect_filled(grect, Rounding::same(tp.rounding), tp.bg_input);
+        gp.rect_stroke(grect, Rounding::same(tp.rounding), Stroke::new(1.0_f32, tp.border_outer));
         let reserve_frac = (m.reserve as f32 / m.max_ether.max(1) as f32).clamp(0.0, 0.5);
         let res_x = grect.right() - grect.width() * reserve_frac;
         gp.rect_filled(
@@ -154,8 +170,8 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
                 Pos2::new(res_x, grect.top() + 1.0),
                 Pos2::new(grect.right() - 1.0, grect.bottom() - 1.0),
             ),
-            Rounding::same(6.0),
-            BG_AMBER,
+            Rounding::ZERO,
+            tp.bg_warn,
         );
         let fill_frac = (m.combo_cost as f32 / m.max_ether.max(1) as f32).clamp(0.0, 1.0);
         if fill_frac > 0.0 {
@@ -164,24 +180,24 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
                     Pos2::new(grect.left() + 1.0, grect.top() + 1.0),
                     Vec2::new((grect.width() - 2.0) * fill_frac, grect.height() - 2.0),
                 ),
-                Rounding::same(6.0),
+                Rounding::ZERO,
                 v_color,
             );
         }
         gp.line_segment(
             [Pos2::new(res_x, grect.top() - 2.0), Pos2::new(res_x, grect.bottom() + 2.0)],
-            Stroke::new(1.5_f32, ACCENT_AMBER),
+            Stroke::new(1.5_f32, tp.accent_warn),
         );
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("Nhẹ <{}E", m.th_light)).size(10.5).color(ACCENT_GREEN));
-            ui.label(RichText::new("•").size(10.5).color(TEXT_DIM));
-            ui.label(RichText::new(format!("Vừa {}-{}E", m.th_light, m.th_heavy)).size(10.5).color(ACCENT_AMBER));
-            ui.label(RichText::new("•").size(10.5).color(TEXT_DIM));
-            ui.label(RichText::new(format!("Nặng >{}E", m.th_heavy)).size(10.5).color(ACCENT_ROSE));
+            ui.label(RichText::new(format!("Nhẹ <{}E", m.th_light)).size(10.0).color(tp.accent_pos));
+            ui.label(RichText::new("•").size(10.0).color(tp.text_dim));
+            ui.label(RichText::new(format!("Vừa {}-{}E", m.th_light, m.th_heavy)).size(10.0).color(tp.accent_warn));
+            ui.label(RichText::new("•").size(10.0).color(tp.text_dim));
+            ui.label(RichText::new(format!("Nặng >{}E", m.th_heavy)).size(10.0).color(tp.accent_neg));
         });
 
-        let kpi_col_w = ((ui.available_width() - 8.0) / 2.0).max(120.0);
+        let kpi_col_w = ((ui.available_width() - 8.0) / 2.0).max(110.0);
         egui::Grid::new("sim_kpi_grid")
             .num_columns(2)
             .spacing([8.0, 8.0])
@@ -192,16 +208,16 @@ fn draw_combo_overview_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
                     ui,
                     "Chiêu nặng",
                     format!("{} / {}", m.heavy_count, m.heavy_limit),
-                    if m.heavy_count > m.heavy_limit { ACCENT_ROSE } else { TEXT_MAIN },
+                    if m.heavy_count > m.heavy_limit { tp.accent_neg } else { tp.text_main },
                 );
-                kpi_box(ui, "TB / Chiêu", format!("{} E", m.avg_cost), TEXT_MAIN);
+                kpi_box(ui, "TB / Chiêu", format!("{} E", m.avg_cost), tp.text_main);
                 ui.end_row();
-                kpi_box(ui, "Tổng 1 lượt", format!("{} E", m.total_cost), TEXT_MAIN);
+                kpi_box(ui, "Tổng 1 lượt", format!("{} E", m.total_cost), tp.text_main);
                 kpi_box(
                     ui,
-                    "Dự phòng",
+                    "Dự phòng còn",
                     format!("{} E", m.ether_left),
-                    if m.ether_left < m.reserve { ACCENT_ROSE } else { ACCENT_GREEN },
+                    if m.ether_left < m.reserve { tp.accent_neg } else { tp.accent_pos },
                 );
                 ui.end_row();
             });
@@ -215,30 +231,38 @@ fn draw_tempo_vent_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
     }
     let regen = app.state.regen_per_sec();
 
-    card_frame(BG_CARD, BORDER).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
+        ui.set_width(ui.available_width().max(200.0));
+        ui.spacing_mut().item_spacing.y = 7.0;
+
         ui.horizontal(|ui| {
-            card_header_with_icon(ui, IconKind::Bolt, ACCENT_AMBER, "Mô phỏng Tempo & Vent");
+            card_header_with_icon(ui, IconKind::Bolt, tp.accent_warn, "Mô phỏng Tempo & Vent");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let vbtn = egui::Button::new(rt_bold("Vừa Vent (-40)", 11.0, ACCENT_ROSE))
-                    .fill(BG_ROSE)
-                    .stroke(Stroke::new(1.0_f32, ACCENT_ROSE.linear_multiply(0.5)))
-                    .rounding(Rounding::same(6.0));
-                if ui.add(vbtn).clicked() {
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Vừa Vent (-40)", 10.5, tp.accent_neg),
+                        tp.bg_neg,
+                        tp.accent_neg.linear_multiply(0.6),
+                        tp.rounding,
+                    ))
+                    .clicked()
+                {
                     app.state.tempo = (app.state.tempo - 40).max(0);
                 }
             });
         });
 
+        wiki_divider(ui, &tp);
+
         ui.horizontal(|ui| {
             ui.add_sized(
-                [(ui.available_width() - 88.0).max(120.0), 22.0],
+                [(ui.available_width() - 82.0).max(110.0), 22.0],
                 Slider::new(&mut app.state.tempo, 0..=m.max_tempo).show_value(false),
             );
             ui.label(rt_bold(
                 format!("{} / {}", app.state.tempo, m.max_tempo),
-                12.5,
-                tp.accent,
+                12.0,
+                tp.text_main,
             ));
         });
 
@@ -247,47 +271,48 @@ fn draw_tempo_vent_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
         } else {
             0
         };
-        let half_w = ((ui.available_width() - 8.0) / 2.0).max(120.0);
+        let half_w = ((ui.available_width() - 8.0) / 2.0).max(110.0);
         egui::Grid::new("tempo_kpi_grid")
             .num_columns(2)
             .spacing([8.0, 8.0])
             .min_col_width(half_w)
             .max_col_width(half_w)
             .show(ui, |ui| {
-                kpi_box(ui, "Hồi ước tính", format!("~{:.1} E/s", regen), TEXT_MAIN);
-                kpi_box(ui, "Hồi đủ Combo", format!("~{}s", secs), tp.accent);
+                kpi_box(ui, "Hồi ước tính", format!("~{:.1} E/s", regen), tp.text_main);
+                kpi_box(ui, "Hồi đủ Combo", format!("~{}s", secs), tp.accent_pos);
                 ui.end_row();
             });
 
+        wiki_divider(ui, &tp);
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!("Tempo Gain: +{}% ({} Erud)", app.state.tempo_gain_pct(), app.state.erud))
-                    .size(11.0)
-                    .color(ACCENT_GREEN),
+                    .size(10.5)
+                    .color(tp.accent_pos),
             );
             if app.state.magical_resolve {
                 let mr_pct = app.state.magical_resolve_pct();
                 let mr_e = m.max_ether_exact * mr_pct / 100.0;
-                ui.label(RichText::new("•").size(11.0).color(TEXT_DIM));
+                ui.label(RichText::new("•").size(10.5).color(tp.text_dim));
                 ui.label(
                     RichText::new(format!("Magical Resolve: +{:.1}% (~{:.1} E khi bị đánh)", mr_pct, mr_e))
-                        .size(11.0)
-                        .color(tp.accent),
+                        .size(10.5)
+                        .color(tp.accent_info),
                 );
             }
         });
 
         if app.state.tempo <= 0 {
             Frame::none()
-                .fill(BG_ROSE)
-                .stroke(Stroke::new(1.0_f32, ACCENT_ROSE.linear_multiply(0.55)))
-                .rounding(Rounding::same(6.0))
-                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .fill(tp.bg_neg)
+                .stroke(Stroke::new(1.0_f32, tp.accent_neg))
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::symmetric(9.0, 7.0))
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new("Cảnh báo: 0 Tempo → hồi Ether tụt xuống 0.5% thanh/s! M1 / parry lấy lại Tempo trước khi xả chiêu nặng.")
-                            .size(11.0)
-                            .color(ACCENT_ROSE),
+                            .size(10.5)
+                            .color(tp.accent_neg),
                     );
                 });
         }
@@ -298,20 +323,23 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
     let tp = pal();
     let mut feint_switch_blue: Option<(String, String)> = None;
 
-    card_frame(BG_CARD, BORDER).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
+        ui.set_width(ui.available_width().max(200.0));
+        ui.spacing_mut().item_spacing.y = 7.0;
+
         ui.horizontal(|ui| {
-            card_header_with_icon(ui, IconKind::Bolt, tp.accent, "Mô phỏng Feint → Cast");
+            card_header_with_icon(ui, IconKind::Bolt, tp.accent_info, "Mô phỏng Feint → Cast");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new("Feint = tốn 100% E").size(10.5).color(TEXT_DIM));
+                ui.label(RichText::new("Feint = tốn 100% E").size(10.0).color(tp.text_dim));
             });
         });
+        wiki_divider(ui, &tp);
 
         if m.combat_selected.is_empty() {
             ui.label(
-                RichText::new("Chọn ít nhất 1 Mantra combat/utility ở tab \"Danh sách Mantra\" để tính Ether khi feint rồi dùng lại / nối chiêu.")
-                    .size(11.5)
-                    .color(TEXT_DIM),
+                RichText::new("Chọn ít nhất 1 Mantra combat/utility ở tab \"Mantras\" để tính Ether khi feint rồi dùng lại / nối chiêu.")
+                    .size(11.0)
+                    .color(tp.text_dim),
             );
         } else {
             if !m.combat_selected.iter().any(|x| x.id == app.feint_mantra_id) {
@@ -332,9 +360,9 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
             let a_c = app.state.calc_cost(&a_it);
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Feint:").size(11.5).color(TEXT_MUTED));
+                ui.label(RichText::new("Feint:").size(11.0).color(tp.text_muted));
                 ComboBox::from_id_salt("sim_feint_mantra_a")
-                    .width((ui.available_width() - 108.0).max(120.0))
+                    .width((ui.available_width() - 96.0).max(110.0))
                     .selected_text(format!("{} ({}E)", a_m.name, a_c.final_cost))
                     .show_ui(ui, |ui| {
                         for (mm, _, c) in &m.costs {
@@ -349,7 +377,7 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     if ui.small_button("+").clicked() && app.feint_count < 3 {
                         app.feint_count += 1;
                     }
-                    ui.label(rt_bold(format!("{}x", app.feint_count), 11.5, ACCENT_AMBER));
+                    ui.label(rt_bold(format!("{}x", app.feint_count), 11.0, tp.accent_warn));
                     if ui.small_button("-").clicked() && app.feint_count > 1 {
                         app.feint_count -= 1;
                     }
@@ -357,14 +385,14 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
             });
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Rồi dùng:").size(11.5).color(TEXT_MUTED));
+                ui.label(RichText::new("Rồi dùng:").size(11.0).color(tp.text_muted));
                 let mode_lbl = match app.feint_followup_mode {
                     0 => "Lại chính chiêu đó (A→A)",
                     1 => "Chiêu khác (A→B)",
                     _ => "Cả vòng Combo chính",
                 };
                 ComboBox::from_id_salt("sim_feint_mode")
-                    .width((ui.available_width() - 8.0).max(160.0))
+                    .width((ui.available_width() - 6.0).max(150.0))
                     .selected_text(mode_lbl)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut app.feint_followup_mode, 0, "Lại chính chiêu đó (A→A)");
@@ -377,9 +405,9 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 let b_m = m.combat_selected.iter().find(|x| x.id == app.feint_followup_id).unwrap();
                 let b_c = app.state.calc_cost(&app.state.get_item(b_m)).final_cost;
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Chiêu B:").size(11.5).color(TEXT_MUTED));
+                    ui.label(RichText::new("Chiêu B:").size(11.0).color(tp.text_muted));
                     ComboBox::from_id_salt("sim_feint_mantra_b")
-                        .width((ui.available_width() - 8.0).max(140.0))
+                        .width((ui.available_width() - 6.0).max(130.0))
                         .selected_text(format!("{} ({}E)", b_m.name, b_c))
                         .show_ui(ui, |ui| {
                             for (mm, _, c) in &m.costs {
@@ -401,13 +429,13 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut app.feint_land_m1,
-                    RichText::new("M1 trúng sau feint").size(11.0).color(TEXT_MUTED),
+                    RichText::new("M1 trúng sau feint").size(10.5).color(tp.text_main),
                 );
                 if app.state.keen_recovery {
                     let pct_ref = if app.state.int_stat >= 55 { "hoàn 200%" } else { "hoàn 100%" };
-                    ui.label(RichText::new(format!("(Keen Recovery: {})", pct_ref)).size(10.5).color(ACCENT_GREEN));
+                    ui.label(RichText::new(format!("(Keen Recovery: {})", pct_ref)).size(10.0).color(tp.accent_pos));
                 } else {
-                    ui.label(RichText::new("(cần Keen Recovery)").size(10.5).color(TEXT_DIM));
+                    ui.label(RichText::new("(cần Keen Recovery)").size(10.0).color(tp.text_dim));
                 }
             });
 
@@ -422,24 +450,25 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
             };
 
             let (res_fg, res_bg, res_tag) = if total_net > m.max_ether {
-                (ACCENT_ROSE, BG_ROSE, "Không đủ Ether — tạch chiêu!")
+                (tp.accent_neg, tp.bg_neg, "Không đủ Ether — tạch chiêu!")
             } else if left_after < m.reserve {
-                (ACCENT_AMBER, BG_AMBER, "Đủ nhưng cạn dự phòng chạy!")
+                (tp.accent_warn, tp.bg_warn, "Đủ nhưng cạn dự phòng chạy!")
             } else {
-                (ACCENT_GREEN, BG_GREEN, "Ổn định, vẫn đủ dự phòng")
+                (tp.accent_pos, tp.bg_pos, "Ổn định, vẫn đủ dự phòng")
             };
 
             let bw = ui.available_width();
-            let (br, _) = ui.allocate_exact_size(Vec2::new(bw, 12.0), Sense::hover());
+            let (br, _) = ui.allocate_exact_size(Vec2::new(bw, 11.0), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(br, Rounding::same(6.0), tp.bg_input);
+            p.rect_filled(br, Rounding::same(tp.rounding), tp.bg_input);
+            p.rect_stroke(br, Rounding::same(tp.rounding), Stroke::new(1.0_f32, tp.border_inner));
             let f_frac = (feint_net.max(0) as f32 / m.max_ether.max(1) as f32).clamp(0.0, 1.0);
             let b_frac = (b_cost.max(0) as f32 / m.max_ether.max(1) as f32).clamp(0.0, 1.0 - f_frac);
             if f_frac > 0.0 {
                 p.rect_filled(
                     Rect::from_min_size(br.min, Vec2::new(br.width() * f_frac, br.height())),
-                    Rounding::same(6.0),
-                    ACCENT_AMBER,
+                    Rounding::ZERO,
+                    tp.accent_warn,
                 );
             }
             if b_frac > 0.0 {
@@ -448,16 +477,16 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         Pos2::new(br.left() + br.width() * f_frac, br.top()),
                         Vec2::new(br.width() * b_frac, br.height()),
                     ),
-                    Rounding::same(6.0),
+                    Rounding::ZERO,
                     res_fg,
                 );
             }
 
             Frame::none()
-                .fill(res_bg.linear_multiply(0.85))
-                .stroke(Stroke::new(1.0_f32, res_fg.linear_multiply(0.45)))
-                .rounding(Rounding::same(6.0))
-                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .fill(res_bg)
+                .stroke(Stroke::new(1.0_f32, res_fg.linear_multiply(0.55)))
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::symmetric(9.0, 7.0))
                 .show(ui, |ui| {
                     let formula_line = if feint_net < 0 {
                         format!("Feint lãi +{} E (hoàn 200%) + {} ({} E) = ròng {} E", -feint_net, b_label, b_cost, total_net)
@@ -466,10 +495,10 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     } else {
                         format!("{}x Feint ({} E) + {} ({} E) = {} E ({}%)", app.feint_count, raw_feint, b_label, b_cost, total_net, pct_bar)
                     };
-                    ui.label(rt_bold(formula_line, 11.5, TEXT_MAIN));
+                    ui.label(rt_bold(formula_line, 11.0, tp.text_main));
                     ui.label(
                         RichText::new(format!("{}  •  Còn lại: {} E (dự phòng {} E)", res_tag, left_after, m.reserve))
-                            .size(10.5)
+                            .size(10.0)
                             .color(res_fg),
                     );
                     if total_net > m.combo_budget && a_it.gem != "Blue" && a_it.gem != "Warped Blue" {
@@ -480,10 +509,15 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         if new_tot < total_net {
                             ui.add_space(4.0);
                             if ui
-                                .small_button(rt_bold(
-                                    format!("Gắn Blue cho {} (còn {} E)", a_m.name, new_tot),
-                                    10.5,
-                                    tp.accent,
+                                .add(flat_btn(
+                                    rt_bold(
+                                        format!("Gắn Blue cho {} (còn {} E)", a_m.name, new_tot),
+                                        10.0,
+                                        tp.header_text,
+                                    ),
+                                    tp.header_bg,
+                                    tp.border_outer,
+                                    tp.rounding,
                                 ))
                                 .clicked()
                             {
@@ -504,25 +538,29 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
 }
 
 fn draw_bloodless_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
-    card_frame(BG_CARD, BORDER).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    let tp = pal();
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
+        ui.set_width(ui.available_width().max(200.0));
+        ui.spacing_mut().item_spacing.y = 6.0;
+
         ui.horizontal(|ui| {
-            card_header_with_icon(ui, IconKind::Diamond, ACCENT_ROSE, "Phân tích Bloodless vs Blue");
+            card_header_with_icon(ui, IconKind::Diamond, tp.accent_neg, "Phân tích Bloodless vs Blue");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("Cap {:.0} HP • -20% dmg", app.state.bloodless_cap()))
-                        .size(10.5)
-                        .color(TEXT_DIM),
+                        .size(10.0)
+                        .color(tp.text_dim),
                 );
             });
         });
 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
-            ui.checkbox(&mut app.state.bloodless_brain, RichText::new("Brain (+5 cap)").size(11.0).color(TEXT_MUTED));
-            ui.checkbox(&mut app.state.bloodless_nlk, RichText::new("No-Life King").size(11.0).color(TEXT_MUTED));
-            ui.checkbox(&mut app.state.bloodless_gank, RichText::new("Gank (2+ mục tiêu)").size(11.0).color(TEXT_MUTED));
+            ui.checkbox(&mut app.state.bloodless_brain, RichText::new("Brain (+5 cap)").size(10.5).color(tp.text_main));
+            ui.checkbox(&mut app.state.bloodless_nlk, RichText::new("No-Life King").size(10.5).color(tp.text_main));
+            ui.checkbox(&mut app.state.bloodless_gank, RichText::new("Gank (2+ mục tiêu)").size(10.5).color(tp.text_main));
         });
+        wiki_divider(ui, &tp);
 
         let mut rows: Vec<(&Mantra, &ItemState, model::BloodlessEstimate)> = m
             .costs
@@ -544,48 +582,51 @@ fn draw_bloodless_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetric
 
         if rows.is_empty() {
             ui.label(
-                RichText::new("Chọn Mantra combat ở tab \"Danh sách Mantra\" để so sánh HP hồi (Bloodless) và Ether tiết kiệm (Blue).")
-                    .size(11.5)
-                    .color(TEXT_DIM),
+                RichText::new("Chọn Mantra combat ở tab \"Mantras\" để so sánh HP hồi (Bloodless) và Ether tiết kiệm (Blue).")
+                    .size(11.0)
+                    .color(tp.text_dim),
             );
         } else {
-            let tp = pal();
-            for (mm, it, est) in rows.into_iter().take(8) {
+            for (i, (mm, it, est)) in rows.into_iter().take(8).enumerate() {
+                if i > 0 {
+                    wiki_divider(ui, &tp);
+                }
                 let (badge_txt, badge_fg) = if est.no_on_hit_wiki {
-                    ("Ko proc!", ACCENT_ROSE)
+                    ("Ko proc!", tp.accent_neg)
                 } else if !est.can_proc {
-                    ("Blue", tp.accent)
+                    ("Blue", tp.accent_info)
                 } else if est.high_value {
-                    ("Bloodless", ACCENT_GREEN)
+                    ("Bloodless", tp.accent_pos)
                 } else if est.heal_hp >= 12.0 && est.hp_per_ether >= 0.55 {
-                    ("Cân nhắc", ACCENT_AMBER)
+                    ("Cân nhắc", tp.accent_warn)
                 } else {
-                    ("Blue/Khác", TEXT_MUTED)
+                    ("Blue/Khác", tp.text_muted)
                 };
                 ui.horizontal(|ui| {
-                    let name_col = if it.gem == "Bloodless" { ACCENT_ROSE } else { TEXT_MAIN };
+                    let name_col = if it.gem == "Bloodless" { tp.accent_neg } else { tp.text_main };
                     ui.add_sized(
-                        [150.0, 18.0],
-                        egui::Label::new(rt_bold(&mm.name, 11.0, name_col)).truncate(),
+                        [135.0, 17.0],
+                        egui::Label::new(rt_bold(&mm.name, 10.5, name_col)).truncate(),
                     );
                     if est.no_on_hit_wiki || !est.can_proc {
-                        ui.label(RichText::new("—").size(10.5).color(TEXT_DIM));
+                        ui.label(RichText::new("—").size(10.0).color(tp.text_dim));
                     } else {
                         ui.label(
-                            RichText::new(format!("{:.1} HP / -{} E  ({:.2})", est.heal_hp, est.blue_save, est.hp_per_ether))
-                                .size(10.5)
-                                .color(TEXT_MUTED),
+                            RichText::new(format!("{:.1} HP / -{} E ({:.2})", est.heal_hp, est.blue_save, est.hp_per_ether))
+                                .size(10.0)
+                                .color(tp.text_muted),
                         );
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(rt_bold(badge_txt, 10.5, badge_fg));
+                        ui.label(rt_bold(badge_txt, 10.0, badge_fg));
                     });
                 });
             }
+            wiki_divider(ui, &tp);
             ui.label(
                 RichText::new("Ước tính Lv.5, 80 stat (chưa Songchant). Auto-Tune giữ Bloodless nếu ≥12 HP & ≥0.75 HP/E.")
-                    .size(10.0)
-                    .color(TEXT_DIM),
+                    .size(9.5)
+                    .color(tp.text_dim),
             );
         }
     });
@@ -692,38 +733,41 @@ fn draw_smart_tips_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
     }
 
     let mut applied_action: Option<(TipAction, String)> = None;
-    card_frame(BG_CARD, BORDER).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
+        ui.set_width(ui.available_width().max(220.0));
+        ui.spacing_mut().item_spacing.y = 7.0;
         ui.horizontal(|ui| {
-            card_header_with_icon(ui, IconKind::Lightbulb, tp.accent, "Gợi ý tối ưu cho build");
+            card_header_with_icon(ui, IconKind::Lightbulb, tp.accent_warn, "Gợi ý tối ưu cho build");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 Frame::none()
-                    .fill(tp.bg_input)
-                    .rounding(Rounding::same(10.0))
-                    .inner_margin(Margin::symmetric(8.0, 2.0))
+                    .fill(tp.header_bg)
+                    .rounding(Rounding::same(tp.rounding))
+                    .inner_margin(Margin::symmetric(7.0, 2.0))
                     .show(ui, |ui| {
-                        ui.label(rt_bold(format!("{}", tips.len()), 10.5, TEXT_MUTED));
+                        ui.label(rt_bold(format!("{}", tips.len()), 10.0, tp.header_text));
                     });
             });
         });
+        wiki_divider(ui, &tp);
+
         if tips.is_empty() {
             ui.label(
                 RichText::new("Mọi thứ sẽ tự phân tích ngay khi bạn chọn Mantra combat.")
-                    .size(11.5)
-                    .color(TEXT_DIM),
+                    .size(11.0)
+                    .color(tp.text_dim),
             );
         } else {
             for tip in tips {
                 let (fg, bg) = match tip.level {
-                    2 => (ACCENT_ROSE, BG_ROSE),
-                    1 => (ACCENT_AMBER, BG_AMBER),
-                    _ => (ACCENT_GREEN, BG_GREEN),
+                    2 => (tp.accent_neg, tp.bg_neg),
+                    1 => (tp.accent_warn, tp.bg_warn),
+                    _ => (tp.accent_pos, tp.bg_pos),
                 };
                 Frame::none()
-                    .fill(bg.linear_multiply(0.85))
-                    .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.42)))
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(Margin::symmetric(12.0, 8.0))
+                    .fill(bg)
+                    .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.55)))
+                    .rounding(Rounding::same(tp.rounding))
+                    .inner_margin(Margin::symmetric(10.0, 7.0))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let w = if tip.action.is_some() {
@@ -733,14 +777,18 @@ fn draw_smart_tips_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
                             };
                             ui.add_sized(
                                 [w.max(120.0), 0.0],
-                                egui::Label::new(RichText::new(&tip.text).size(11.5).color(TEXT_MAIN)).wrap(),
+                                egui::Label::new(RichText::new(&tip.text).size(11.0).color(tp.text_main)).wrap(),
                             );
                             if let Some(act) = tip.action {
-                                let abtn = egui::Button::new(rt_bold("Áp dụng", 11.0, fg))
-                                    .fill(tp.bg_card)
-                                    .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.5)))
-                                    .rounding(Rounding::same(5.0));
-                                if ui.add(abtn).clicked() {
+                                if ui
+                                    .add(flat_btn(
+                                        rt_bold("Áp dụng", 10.5, tp.header_text),
+                                        tp.header_bg,
+                                        tp.border_outer,
+                                        tp.rounding,
+                                    ))
+                                    .clicked()
+                                {
                                     let nm = app
                                         .mantras
                                         .iter()

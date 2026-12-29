@@ -1,3 +1,5 @@
+use crate::theme::{gem_text_color, show_double_border_card, wiki_divider};
+use crate::ui::{flat_btn, WikiSelection};
 use crate::*;
 
 pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
@@ -18,20 +20,20 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
         })
         .count();
 
-    // Compact Filter Header Card
-    card_frame(BG_CARD, BORDER).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+    // Compact Filter Bar (Parchment double-border frame)
+    show_double_border_card(ui, &tp, tp.bg_card, Margin::symmetric(12.0, 9.0), |ui| {
+        ui.set_width(ui.available_width().max(240.0));
+        ui.spacing_mut().item_spacing.y = 7.0;
 
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
 
-            // Search box with vector magnifying glass
-            let (sr, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-            paint_icon(ui.painter(), sr, IconKind::Search, TEXT_DIM);
-            let search_w = (ui.available_width() * 0.28).clamp(170.0, 290.0);
+            let (sr, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
+            paint_icon(ui.painter(), sr, IconKind::Search, tp.text_dim);
+            let search_w = (ui.available_width() * 0.27).clamp(150.0, 260.0);
             let search_edit = TextEdit::singleline(&mut app.search)
                 .hint_text("Tìm Mantra, Mod, Gem... (Ctrl+F)")
-                .margin(Margin::symmetric(10.0, 6.0))
+                .margin(Margin::symmetric(8.0, 5.0))
                 .desired_width(search_w);
             let sresp = ui.add(search_edit);
             if app.focus_search {
@@ -39,9 +41,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 app.focus_search = false;
             }
 
-            // Type dropdown
             ComboBox::from_id_salt("type_filter_tab2")
-                .width(126.0)
+                .width(114.0)
                 .selected_text(match app.type_filter.as_str() {
                     "ALL" => "Mọi loại",
                     other => other,
@@ -58,47 +59,42 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                     }
                 });
 
-            // View sub-filters
             view_tab(ui, &mut app.view, ViewMode::All, format!("Tất cả ({})", count_all));
             view_tab(ui, &mut app.view, ViewMode::Selected, format!("Trong Build ({})", count_sel));
-            view_tab(ui, &mut app.view, ViewMode::Combo, format!("Combo chính ({})", count_combo));
+            view_tab(ui, &mut app.view, ViewMode::Combo, format!("Combo ({})", count_combo));
 
-            // Collapsible Category pills toggle (ASCII +/- avoids tofu box in Segoe UI)
             let cat_btn_lbl = if app.show_cat_pills { "Hệ (-)" } else { "Hệ (+)" };
             let cat_active = app.category != "ALL";
             if ui
-                .add(
-                    egui::Button::new(rt_bold(
+                .add(flat_btn(
+                    rt_bold(
                         if cat_active {
                             format!("{} ({})", app.category, if app.show_cat_pills { "-" } else { "+" })
                         } else {
                             cat_btn_lbl.to_string()
                         },
-                        11.5,
-                        if cat_active { tp.accent } else { TEXT_MUTED },
-                    ))
-                    .fill(if cat_active { tp.accent_soft } else { tp.bg_input })
-                    .stroke(Stroke::new(1.0_f32, if cat_active { tp.accent.linear_multiply(0.5) } else { tp.border }))
-                    .rounding(Rounding::same(6.0))
-                    .min_size(Vec2::new(0.0, 28.0)),
-                )
+                        11.0,
+                        if cat_active { tp.header_text } else { tp.text_main },
+                    ),
+                    if cat_active { tp.header_bg } else { tp.bg_input },
+                    if cat_active { tp.border_outer } else { tp.border_inner },
+                    tp.rounding,
+                ))
                 .clicked()
             {
                 app.show_cat_pills = !app.show_cat_pills;
             }
 
-            // Clear filter button when active
             let has_filter =
                 !app.search.trim().is_empty() || app.category != "ALL" || app.type_filter != "ALL";
             if has_filter {
                 if ui
-                    .add(
-                        egui::Button::new(RichText::new("Xóa lọc").size(11.5).color(ACCENT_ROSE))
-                            .fill(BG_ROSE)
-                            .stroke(Stroke::new(1.0_f32, ACCENT_ROSE.linear_multiply(0.45)))
-                            .rounding(Rounding::same(6.0))
-                            .min_size(Vec2::new(0.0, 28.0)),
-                    )
+                    .add(flat_btn(
+                        rt_bold("Xóa lọc", 11.0, tp.accent_neg),
+                        tp.bg_neg,
+                        tp.accent_neg.linear_multiply(0.6),
+                        tp.rounding,
+                    ))
                     .clicked()
                 {
                     app.search.clear();
@@ -108,27 +104,26 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
             }
         });
 
-        // Collapsible smooth horizontal category pill bar
         if app.show_cat_pills {
+            wiki_divider(ui, &tp);
             ScrollArea::horizontal()
                 .id_salt("cat_pills_tab2")
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.spacing_mut().item_spacing.x = 5.0;
                         for c in &app.categories {
                             let active = &app.category == c;
                             let label = if c == "ALL" { "Tất cả hệ" } else { c.as_str() };
-                            let btn = egui::Button::new(if active {
-                                rt_bold(label, 11.0, Color32::from_rgb(16, 19, 26))
-                            } else {
-                                RichText::new(label).size(11.0).color(TEXT_MUTED)
-                            })
-                            .fill(if active { tp.accent } else { tp.bg_input })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if active { tp.accent } else { tp.border },
-                            ))
-                            .rounding(Rounding::same(12.0));
+                            let btn = flat_btn(
+                                if active {
+                                    rt_bold(label, 10.5, tp.header_text)
+                                } else {
+                                    RichText::new(label).size(10.5).color(tp.text_main)
+                                },
+                                if active { tp.header_bg } else { tp.bg_input },
+                                if active { tp.border_outer } else { tp.border_inner },
+                                tp.rounding,
+                            );
                             if ui.add(btn).clicked() {
                                 app.category = c.clone();
                             }
@@ -138,7 +133,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
         }
     });
 
-    ui.add_space(10.0);
+    ui.add_space(8.0);
 
     // Filter rows
     let q = app.search.trim().to_ascii_lowercase();
@@ -186,59 +181,59 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
         .map(|(i, _)| i)
         .collect();
 
-    // Responsive column geometry (full-width workspace!)
+    // Responsive columns (fits cleanly inside 1280x720 even with Wiki sidebar open!)
     let total_w = ui.available_width();
-    let name_w = (total_w * 0.22).clamp(190.0, 270.0);
-    let col_sel = 38.0;
-    let col_combo = 48.0;
-    let col_base = 64.0;
-    let col_gem = 132.0;
-    let col_cost = 98.0;
-    let spacing_sum = 6.0 * 8.0 + 24.0;
-    let mod_w = (total_w - col_sel - col_combo - name_w - col_base - col_gem - col_cost - spacing_sum).max(160.0);
+    let name_w = (total_w * 0.22).clamp(145.0, 240.0);
+    let col_sel = 34.0;
+    let col_combo = 44.0;
+    let col_base = 52.0;
+    let col_gem = 118.0;
+    let col_cost = 86.0;
+    let spacing_sum = 6.0 * 6.0 + 20.0;
+    let mod_w = (total_w - col_sel - col_combo - name_w - col_base - col_gem - col_cost - spacing_sum).max(110.0);
 
-    // Column Header
+    // Dark Emerald Table Header Bar
     Frame::none()
-        .fill(tp.bg_card)
-        .stroke(Stroke::new(1.0_f32, tp.border))
-        .rounding(Rounding::same(6.0))
-        .inner_margin(Margin::symmetric(12.0, 8.0))
+        .fill(tp.header_bg)
+        .stroke(Stroke::new(1.0_f32, tp.border_outer))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(10.0, 7.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                col_hdr(ui, col_sel, "Chọn");
-                col_hdr(ui, col_combo, "Combo");
-                col_hdr(ui, name_w, "Mantra");
-                col_hdr(ui, col_base, "Gốc");
-                col_hdr(ui, mod_w, "Modifiers & Spark");
-                col_hdr(ui, col_gem, "Deep Gem");
-                col_hdr(ui, col_cost, "Chi phí");
+                ui.spacing_mut().item_spacing.x = 6.0;
+                hdr_cell(ui, col_sel, "CHỌN", tp.header_text_muted);
+                hdr_cell(ui, col_combo, "COMBO", tp.header_text_muted);
+                hdr_cell(ui, name_w, "MANTRA", tp.header_text);
+                hdr_cell(ui, col_base, "GỐC", tp.header_text_muted);
+                hdr_cell(ui, mod_w, "MODIFIERS & SPARK", tp.header_text_muted);
+                hdr_cell(ui, col_gem, "DEEP GEM", tp.header_text_muted);
+                hdr_cell(ui, col_cost, "CHI PHÍ", tp.header_text);
             });
         });
 
-    ui.add_space(6.0);
-
     if filtered_indices.is_empty() {
-        ui.add_space(56.0);
+        ui.add_space(48.0);
         ui.vertical_centered(|ui| {
-            ui.label(rt_bold("Không tìm thấy Mantra phù hợp", 14.0, TEXT_MUTED));
-            ui.add_space(6.0);
+            ui.label(rt_bold("Không tìm thấy Mantra phù hợp", 14.0, tp.canvas_text));
+            ui.add_space(5.0);
             ui.label(
-                RichText::new("Thử xóa bộ lọc hoặc chuyển về tab \"Tất cả\".")
-                    .size(12.0)
-                    .color(TEXT_DIM),
+                RichText::new("Thử xóa bộ lọc hoặc chuyển về \"Tất cả\".")
+                    .size(11.5)
+                    .color(tp.canvas_text_muted),
             );
         });
         return;
     }
 
     let mut modal_open_idx: Option<usize> = None;
-    let row_h = 62.0;
+    let mut inspect_id: Option<String> = None;
+    let row_h = 56.0;
 
     ScrollArea::vertical()
         .id_salt("mantra_scroll_tab2")
         .auto_shrink([false, false])
         .show_rows(ui, row_h, filtered_indices.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for pos in range {
                 let idx = filtered_indices[pos];
                 let m = app.mantras[idx].clone();
@@ -247,6 +242,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
                 let cost = app.state.calc_cost(&it);
                 let (lvl, lvl_label, pct) = CostLevel::classify(cost.final_cost, max_ether);
+                let is_inspected = matches!(&app.wiki_selection, WikiSelection::Mantra(id) if id == &m.id);
 
                 let row_bg = if it.selected && it.combo {
                     tp.bg_row_combo
@@ -255,29 +251,27 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 } else if pos % 2 == 1 {
                     tp.bg_row_alt
                 } else {
-                    tp.bg_panel
+                    tp.bg_card
                 };
-                let row_stroke = if it.selected && it.combo {
-                    Stroke::new(1.0_f32, ACCENT_AMBER.linear_multiply(0.45))
-                } else if it.selected {
-                    Stroke::new(1.0_f32, tp.accent.linear_multiply(0.4))
+                let row_stroke = if is_inspected {
+                    Stroke::new(1.5_f32, tp.border_outer)
                 } else {
-                    Stroke::new(0.5_f32, tp.border.linear_multiply(0.8))
+                    Stroke::new(0.8_f32, tp.divider)
                 };
 
                 let frame_resp = Frame::none()
                     .fill(row_bg)
                     .stroke(row_stroke)
-                    .rounding(Rounding::same(7.0))
-                    .inner_margin(Margin::symmetric(12.0, 6.0))
+                    .rounding(Rounding::ZERO)
+                    .inner_margin(Margin::symmetric(10.0, 5.0))
                     .show(ui, |ui| {
-                        ui.set_height(row_h - 14.0);
+                        ui.set_height(row_h - 11.0);
                         ui.horizontal_centered(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.spacing_mut().item_spacing.x = 6.0;
 
                             // 1) Select
                             ui.allocate_ui_with_layout(
-                                Vec2::new(col_sel, 36.0),
+                                Vec2::new(col_sel, 32.0),
                                 Layout::centered_and_justified(egui::Direction::LeftToRight),
                                 |ui| {
                                     if ui.checkbox(&mut it.selected, "").changed() {
@@ -291,22 +285,22 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
                             // 2) Combo toggle
                             ui.allocate_ui_with_layout(
-                                Vec2::new(col_combo, 30.0),
+                                Vec2::new(col_combo, 26.0),
                                 Layout::centered_and_justified(egui::Direction::LeftToRight),
                                 |ui| {
                                     let on = it.selected && it.combo;
                                     let cbtn = egui::Button::new(rt_bold(
                                         if on { "ON" } else { "OFF" },
-                                        10.0,
-                                        if on { Color32::from_rgb(16, 19, 26) } else { TEXT_DIM },
+                                        9.5,
+                                        if on { tp.text_on_accent } else { tp.text_dim },
                                     ))
-                                    .fill(if on { ACCENT_AMBER } else { tp.bg_input })
+                                    .fill(if on { tp.accent_warn } else { tp.bg_input })
                                     .stroke(Stroke::new(
                                         1.0_f32,
-                                        if on { ACCENT_AMBER } else { tp.border },
+                                        if on { tp.accent_warn } else { tp.border_inner },
                                     ))
-                                    .rounding(Rounding::same(5.0))
-                                    .min_size(Vec2::new(40.0, 26.0));
+                                    .rounding(Rounding::same(tp.rounding))
+                                    .min_size(Vec2::new(38.0, 24.0));
                                     if ui
                                         .add(cbtn)
                                         .on_hover_text("Đưa vào vòng Combo chính")
@@ -319,55 +313,52 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                 },
                             );
 
-                            // 3) Mantra Name + Meta
+                            // 3) Mantra Name + Meta (clickable -> opens Quick Wiki Sidebar!)
                             ui.allocate_ui_with_layout(
-                                Vec2::new(name_w, 42.0),
+                                Vec2::new(name_w, 40.0),
                                 Layout::top_down(Align::Min),
                                 |ui| {
                                     ui.set_width(name_w);
                                     ui.set_max_width(name_w);
-                                    ui.spacing_mut().item_spacing.y = 3.0;
-                                    let name_resp = ui.add(
-                                        egui::Label::new(rt_bold(
-                                            &m.name,
-                                            13.0,
-                                            if it.selected { TEXT_MAIN } else { TEXT_MUTED },
-                                        ))
-                                        .truncate(),
-                                    );
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    let nresp = ui
+                                        .add(
+                                            egui::Label::new(rt_bold(
+                                                &m.name,
+                                                12.5,
+                                                if it.selected || is_inspected {
+                                                    tp.text_main
+                                                } else {
+                                                    tp.text_muted
+                                                },
+                                            ))
+                                            .truncate()
+                                            .sense(Sense::click()),
+                                        )
+                                        .on_hover_text("Bấm để xem chi tiết trong Wiki Inspector bên phải");
+                                    if nresp.clicked() {
+                                        inspect_id = Some(m.id.clone());
+                                    }
                                     let meta = if m.note.is_empty() {
                                         format!("{}  •  {}", m.category, m.mtype)
                                     } else {
                                         format!("{}  •  {}  •  {}", m.category, m.mtype, m.note)
                                     };
-                                    let meta_resp = ui.add(
-                                        egui::Label::new(RichText::new(&meta).size(10.5).color(TEXT_DIM))
-                                            .truncate(),
-                                    );
-                                    let tip_text = format!(
-                                        "{}\nHệ: {} ({})\nGem gợi ý Sheet: {}{}",
-                                        m.name,
-                                        m.category,
-                                        m.mtype,
-                                        if m.recommended_gems.is_empty() {
-                                            "—"
-                                        } else {
-                                            &m.recommended_gems
-                                        },
-                                        if m.note.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!("\nGhi chú: {}", m.note)
-                                        }
-                                    );
-                                    name_resp.on_hover_text(&tip_text);
-                                    meta_resp.on_hover_text(&tip_text);
+                                    let mresp = ui
+                                        .add(
+                                            egui::Label::new(RichText::new(&meta).size(9.5).color(tp.text_dim))
+                                                .truncate()
+                                                .sense(Sense::click()),
+                                        );
+                                    if mresp.clicked() {
+                                        inspect_id = Some(m.id.clone());
+                                    }
                                 },
                             );
 
                             // 4) Base Ether
                             ui.allocate_ui_with_layout(
-                                Vec2::new(col_base, 28.0),
+                                Vec2::new(col_base, 26.0),
                                 Layout::centered_and_justified(egui::Direction::LeftToRight),
                                 |ui| {
                                     if ui
@@ -381,7 +372,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
                             // 5) Modifiers & Spark button
                             ui.allocate_ui_with_layout(
-                                Vec2::new(mod_w, 34.0),
+                                Vec2::new(mod_w, 30.0),
                                 Layout::left_to_right(Align::Center),
                                 |ui| {
                                     let mut parts: Vec<String> = Vec::new();
@@ -402,18 +393,18 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                     };
                                     let mbtn = egui::Button::new(
                                         RichText::new(btn_txt)
-                                            .size(11.0)
-                                            .color(if has_mods { TEXT_MAIN } else { TEXT_DIM }),
+                                            .size(10.5)
+                                            .color(if has_mods { tp.text_main } else { tp.text_dim }),
                                     )
-                                    .fill(if has_mods { tp.accent_soft } else { tp.bg_input })
+                                    .fill(if has_mods { tp.bg_warn } else { tp.bg_input })
                                     .stroke(Stroke::new(
                                         1.0_f32,
-                                        if has_mods { tp.border_strong } else { tp.border },
+                                        if has_mods { tp.accent_warn.linear_multiply(0.55) } else { tp.border_inner },
                                     ))
-                                    .rounding(Rounding::same(6.0))
+                                    .rounding(Rounding::same(tp.rounding))
                                     .truncate();
                                     if ui
-                                        .add_sized([mod_w, 30.0], mbtn)
+                                        .add_sized([mod_w, 26.0], mbtn)
                                         .on_hover_text(if has_mods {
                                             parts.join("\n")
                                         } else {
@@ -428,28 +419,30 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
                             // 6) Deep Gem
                             let gd = gem_def(&it.gem);
+                            let gtxt = gem_text_color(gd.fg, &tp);
                             ui.allocate_ui_with_layout(
-                                Vec2::new(col_gem, 30.0),
+                                Vec2::new(col_gem, 28.0),
                                 Layout::left_to_right(Align::Center),
                                 |ui| {
-                                    ui.spacing_mut().item_spacing.x = 5.0;
-                                    let (gr, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    let (gr, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
                                     paint_icon(ui.painter(), gr, IconKind::Diamond, rgb(gd.color));
                                     let gem_resp = ComboBox::from_id_salt(("gem_tab2", &m.id))
-                                        .width(col_gem - 22.0)
+                                        .width((col_gem - 20.0).max(80.0))
                                         .selected_text(rt_bold(
                                             if it.gem == "None" { "— Gem —" } else { &it.gem },
-                                            11.0,
-                                            rgb(gd.fg),
+                                            10.5,
+                                            gtxt,
                                         ))
                                         .show_ui(ui, |ui| {
                                             for g in GEMS {
                                                 let lbl = if g.name == "None" { "— Không Gem —" } else { g.name };
+                                                let gc = gem_text_color(g.fg, &tp);
                                                 if ui
                                                     .selectable_value(
                                                         &mut it.gem,
                                                         g.name.to_string(),
-                                                        RichText::new(lbl).color(rgb(g.fg)),
+                                                        RichText::new(lbl).color(gc),
                                                     )
                                                     .changed()
                                                 {
@@ -481,33 +474,33 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                             // 7) Cost Badge
                             let is_wisp_ignored = app.state.ignore_wisp_ether && m.mtype == "Wisp";
                             let (fg, bg) = if is_wisp_ignored {
-                                (TEXT_MUTED, tp.bg_input)
+                                (tp.text_muted, tp.bg_input)
                             } else {
                                 match lvl {
-                                    CostLevel::Light => (ACCENT_GREEN, BG_GREEN),
-                                    CostLevel::Mid => (ACCENT_AMBER, BG_AMBER),
-                                    CostLevel::Heavy => (ACCENT_ROSE, BG_ROSE),
+                                    CostLevel::Light => (tp.accent_pos, tp.bg_pos),
+                                    CostLevel::Mid => (tp.accent_warn, tp.bg_warn),
+                                    CostLevel::Heavy => (tp.accent_neg, tp.bg_neg),
                                 }
                             };
                             ui.allocate_ui_with_layout(
-                                Vec2::new(col_cost, 38.0),
+                                Vec2::new(col_cost, 34.0),
                                 Layout::centered_and_justified(egui::Direction::TopDown),
                                 |ui| {
                                     let badge_resp = Frame::none()
                                         .fill(bg)
-                                        .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.45)))
-                                        .rounding(Rounding::same(6.0))
-                                        .inner_margin(Margin::symmetric(6.0, 4.0))
+                                        .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.55)))
+                                        .rounding(Rounding::same(tp.rounding))
+                                        .inner_margin(Margin::symmetric(5.0, 3.0))
                                         .show(ui, |ui| {
                                             ui.vertical_centered(|ui| {
-                                                ui.spacing_mut().item_spacing.y = 1.0;
-                                                ui.label(rt_bold(format!("{} E", cost.final_cost), 12.5, fg));
+                                                ui.spacing_mut().item_spacing.y = 0.5;
+                                                ui.label(rt_bold(format!("{} E", cost.final_cost), 11.5, fg));
                                                 if is_wisp_ignored {
-                                                    ui.label(RichText::new("Wisp • ngoài").size(9.5).color(TEXT_DIM));
+                                                    ui.label(RichText::new("Wisp").size(9.0).color(tp.text_dim));
                                                 } else {
                                                     ui.label(
                                                         RichText::new(format!("{} • {}%", lvl_label, (pct * 100.0).round() as i32))
-                                                            .size(9.5)
+                                                            .size(8.5)
                                                             .color(fg),
                                                     );
                                                 }
@@ -515,7 +508,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                         });
                                     if is_wisp_ignored {
                                         badge_resp.response.on_hover_text(
-                                            "Wisp chỉ dùng 1 lần ngoài combat rồi hồi Ether ngay nên không tính vào Combo / Chiêu nặng / Auto-Tune. Tắt \"Bỏ qua Wisp\" trong tab Build & Chỉ số nếu muốn tính.",
+                                            "Wisp chỉ dùng 1 lần ngoài combat rồi hồi Ether ngay nên không tính vào Combo / Chiêu nặng / Auto-Tune.",
                                         );
                                     }
                                 },
@@ -523,16 +516,19 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                         });
                     });
 
-                // Subtle 3px left accent strip for selected / combo rows
-                if it.selected {
+                // Left accent strip (3px): Combo = Amber, Selected = Moss Emerald
+                if it.selected || is_inspected {
                     let r = frame_resp.response.rect;
-                    let bar_color = if it.combo { ACCENT_AMBER } else { tp.accent };
+                    let bar_color = if it.selected && it.combo {
+                        tp.accent_warn
+                    } else if it.selected {
+                        tp.accent_pos
+                    } else {
+                        tp.border_outer
+                    };
                     ui.painter().rect_filled(
-                        Rect::from_min_max(
-                            Pos2::new(r.left() + 1.0, r.top() + 7.0),
-                            Pos2::new(r.left() + 4.0, r.bottom() - 7.0),
-                        ),
-                        Rounding::same(2.0),
+                        Rect::from_min_max(r.left_top(), Pos2::new(r.left() + 3.0, r.bottom())),
+                        Rounding::ZERO,
                         bar_color,
                     );
                 }
@@ -543,8 +539,16 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
             }
         });
 
+    if let Some(id) = inspect_id {
+        app.select_wiki_mantra(&id);
+    }
     if let Some(idx) = modal_open_idx {
         let m = app.mantras[idx].clone();
+        app.select_wiki_mantra(&m.id);
         app.open_mod_modal(&m);
     }
+}
+
+fn hdr_cell(ui: &mut egui::Ui, w: f32, text: &str, color: Color32) {
+    ui.add_sized([w, 16.0], egui::Label::new(rt_bold(text, 9.5, color)));
 }

@@ -1,4 +1,4 @@
-use eframe::egui::Color32;
+use eframe::egui::{self, Color32, Frame, Margin, Pos2, Rect, Rounding, Sense, Stroke};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -10,7 +10,7 @@ pub enum BgFit {
     Contain,
 }
 
-pub const CURRENT_THEME_VERSION: u32 = 2;
+pub const CURRENT_THEME_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -34,7 +34,7 @@ pub struct ThemeConfig {
 
 impl Default for ThemeConfig {
     fn default() -> Self {
-        Self::preset_by_name("Soft Charcoal")
+        Self::preset_by_name("Deepwoken Parchment")
     }
 }
 
@@ -44,15 +44,25 @@ pub struct ThemePreset {
     pub accent_alt: [u8; 3],
     pub bg_base: [u8; 3],
     pub surface: [u8; 3],
+    pub is_parchment: bool,
 }
 
 pub const PRESETS: &[ThemePreset] = &[
     ThemePreset {
+        name: "Deepwoken Parchment",
+        accent: [62, 122, 85],      // #3E7A55 Moss Emerald
+        accent_alt: [23, 28, 26],   // #171C1A Deep Slate Emerald
+        bg_base: [14, 19, 17],      // #0E1311 Outer Canvas
+        surface: [226, 222, 201],   // #E2DEC9 Warm Parchment Card
+        is_parchment: true,
+    },
+    ThemePreset {
         name: "Soft Charcoal",
-        accent: [107, 155, 210],    // #6B9BD2 Soft Slate Blue (5.69:1 on #1C1F26, 6.41:1 w/ dark btn text)
-        accent_alt: [78, 122, 168], // #4E7AA8 Muted Steel Blue
-        bg_base: [19, 21, 26],      // #13151A Soft Slate Charcoal
-        surface: [28, 31, 38],      // #1C1F26 Soft Card Surface
+        accent: [107, 155, 210],
+        accent_alt: [78, 122, 168],
+        bg_base: [19, 21, 26],
+        surface: [28, 31, 38],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Obsidian Blue",
@@ -60,6 +70,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [29, 78, 216],
         bg_base: [6, 8, 13],
         surface: [13, 18, 29],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Abyssal Navy",
@@ -67,6 +78,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [37, 99, 235],
         bg_base: [10, 16, 29],
         surface: [20, 31, 53],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Deepwoken Depths",
@@ -74,6 +86,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [52, 211, 153],
         bg_base: [8, 20, 22],
         surface: [16, 34, 38],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Bloodrend Crimson",
@@ -81,6 +94,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [244, 114, 182],
         bg_base: [20, 10, 15],
         surface: [36, 18, 27],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Solar Gold",
@@ -88,6 +102,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [249, 115, 22],
         bg_base: [18, 15, 11],
         surface: [33, 27, 20],
+        is_parchment: false,
     },
     ThemePreset {
         name: "Frostdraw Glaze",
@@ -95,15 +110,13 @@ pub const PRESETS: &[ThemePreset] = &[
         accent_alt: [59, 130, 246],
         bg_base: [9, 17, 30],
         surface: [18, 34, 56],
-    },
-    ThemePreset {
-        name: "Void Obsidian",
-        accent: [192, 132, 252],
-        accent_alt: [129, 140, 248],
-        bg_base: [8, 8, 12],
-        surface: [20, 19, 30],
+        is_parchment: false,
     },
 ];
+
+fn luminance(rgb: [u8; 3]) -> f32 {
+    0.299 * rgb[0] as f32 + 0.587 * rgb[1] as f32 + 0.114 * rgb[2] as f32
+}
 
 impl ThemeConfig {
     pub fn preset_by_name(name: &str) -> Self {
@@ -120,7 +133,7 @@ impl ThemeConfig {
             bg_media_path: None,
             bg_fit: BgFit::Cover,
             bg_dim: 0.45,
-            panel_opacity: 0.86,
+            panel_opacity: 0.92,
             media_paused: false,
             video_fps: 15,
             theme_version: CURRENT_THEME_VERSION,
@@ -151,7 +164,7 @@ impl ThemeConfig {
             255
         };
         let panel_alpha = if has_media {
-            ((self.panel_opacity.clamp(0.35, 1.0) * 0.90) * 255.0).round() as u8
+            ((self.panel_opacity.clamp(0.35, 1.0) * 0.94) * 255.0).round() as u8
         } else {
             255
         };
@@ -166,52 +179,210 @@ impl ThemeConfig {
         let c_a = |rgb: [u8; 3], a: u8| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a);
         let c = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
 
-        let panel_rgb = mix(self.bg_base, self.surface, 0.45);
-        let config_rgb = mix(self.bg_base, self.surface, 0.25);
-        let input_rgb = mix(self.surface, [226, 232, 240], 0.045);
-        let alt_rgb = mix(self.bg_base, self.surface, 0.65);
-        let border_rgb = mix(self.surface, [148, 163, 184], 0.12);
-        let border_strong_rgb = mix(self.surface, [148, 163, 184], 0.24);
-        let accent_soft_rgb = mix(self.surface, self.accent, 0.18);
-        let row_sel_rgb = mix(self.surface, self.accent, 0.11);
-        let row_combo_rgb = mix(self.surface, [212, 175, 106], 0.10);
+        let is_parchment = PRESETS
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(&self.preset_name))
+            .map(|p| p.is_parchment)
+            .unwrap_or_else(|| luminance(self.surface) > 155.0);
 
-        ThemePalette {
-            bg_app: c_a(self.bg_base, canvas_alpha),
-            bg_panel: c_a(panel_rgb, panel_alpha),
-            bg_panel_solid: c(panel_rgb),
-            bg_config: c_a(config_rgb, panel_alpha),
-            bg_card: c_a(self.surface, alpha),
-            bg_input: c_a(input_rgb, if has_media { alpha.max(210) } else { 255 }),
-            bg_row_alt: c_a(alt_rgb, alpha),
-            bg_row_sel: c_a(row_sel_rgb, alpha.max(195)),
-            bg_row_combo: c_a(row_combo_rgb, alpha.max(205)),
-            border: c(border_rgb),
-            border_strong: c(border_strong_rgb),
-            accent: c(self.accent),
-            accent_soft: c_a(accent_soft_rgb, if has_media { 225 } else { 255 }),
-            accent_alt: c(self.accent_alt),
+        if is_parchment {
+            let card_rgb = self.surface; // #E2DEC9 default
+            let header_card_rgb = mix(self.surface, [205, 200, 180], 0.28); // ~#DCD8C8
+            let input_rgb = mix(self.surface, [244, 241, 231], 0.48); // #EBE8DA
+            let row_alt_rgb = mix(self.surface, [196, 191, 171], 0.32); // #D7D2BE
+            let row_sel_rgb = mix(self.surface, [62, 122, 85], 0.14);
+            let row_combo_rgb = mix(self.surface, [168, 120, 42], 0.16);
+            let dark_bar_rgb = [23, 28, 26]; // #171C1A
+            let outer_border_rgb = [26, 30, 28]; // #1A1E1C
+            let inner_border_rgb = [140, 137, 122]; // #8C897A
+            let divider_rgb = [181, 176, 158]; // #B5B09E
+            let accent_soft_rgb = mix(self.surface, self.accent, 0.18);
+
+            ThemePalette {
+                is_light_cards: true,
+                rounding: 1.5,
+                bg_app: c_a(self.bg_base, canvas_alpha),
+                bg_panel: c_a(header_card_rgb, panel_alpha),
+                bg_panel_solid: c(card_rgb),
+                bg_config: c_a(dark_bar_rgb, panel_alpha),
+                bg_card: c_a(card_rgb, alpha),
+                bg_card_solid: c(card_rgb),
+                bg_input: c_a(input_rgb, if has_media { alpha.max(225) } else { 255 }),
+                bg_row_alt: c_a(row_alt_rgb, alpha),
+                bg_row_sel: c_a(row_sel_rgb, alpha.max(215)),
+                bg_row_combo: c_a(row_combo_rgb, alpha.max(220)),
+                border: c(inner_border_rgb),
+                border_strong: c(outer_border_rgb),
+                border_outer: c(outer_border_rgb),
+                border_inner: c(inner_border_rgb),
+                divider: c(divider_rgb),
+                accent: c(self.accent),
+                accent_soft: c_a(accent_soft_rgb, if has_media { 235 } else { 255 }),
+                accent_alt: c(self.accent_alt),
+                header_bg: c_a(dark_bar_rgb, if has_media { alpha.max(228) } else { 255 }),
+                header_text: c([236, 232, 217]),       // #ECE8D9
+                header_text_muted: c([213, 208, 190]), // #D5D0BE
+                canvas_text: c([236, 232, 217]),       // #ECE8D9
+                canvas_text_muted: c([165, 168, 156]),
+                text_main: c([31, 29, 26]),            // #1F1D1A
+                text_muted: c([94, 91, 82]),           // #5E5B52
+                text_dim: c([99, 95, 85]),             // #635F55 (>=4.6:1 on #E2DEC9)
+                text_on_accent: c([236, 232, 217]),    // #ECE8D9
+                accent_pos: c([62, 122, 85]),          // #3E7A55
+                bg_pos: c_a([209, 224, 211], alpha.max(220)),
+                accent_warn: c([138, 94, 30]),         // #8A5E1E
+                bg_warn: c_a([232, 219, 192], alpha.max(220)),
+                accent_neg: c([158, 58, 50]),          // #9E3A32
+                bg_neg: c_a([235, 212, 207], alpha.max(220)),
+                accent_info: c([47, 94, 133]),         // #2F5E85
+            }
+        } else {
+            let panel_rgb = mix(self.bg_base, self.surface, 0.45);
+            let config_rgb = mix(self.bg_base, self.surface, 0.25);
+            let input_rgb = mix(self.surface, [226, 232, 240], 0.045);
+            let alt_rgb = mix(self.bg_base, self.surface, 0.65);
+            let border_rgb = mix(self.surface, [148, 163, 184], 0.14);
+            let border_strong_rgb = mix(self.surface, [148, 163, 184], 0.28);
+            let accent_soft_rgb = mix(self.surface, self.accent, 0.18);
+            let row_sel_rgb = mix(self.surface, self.accent, 0.11);
+            let row_combo_rgb = mix(self.surface, [212, 175, 106], 0.10);
+
+            ThemePalette {
+                is_light_cards: false,
+                rounding: 4.0,
+                bg_app: c_a(self.bg_base, canvas_alpha),
+                bg_panel: c_a(panel_rgb, panel_alpha),
+                bg_panel_solid: c(panel_rgb),
+                bg_config: c_a(config_rgb, panel_alpha),
+                bg_card: c_a(self.surface, alpha),
+                bg_card_solid: c(self.surface),
+                bg_input: c_a(input_rgb, if has_media { alpha.max(210) } else { 255 }),
+                bg_row_alt: c_a(alt_rgb, alpha),
+                bg_row_sel: c_a(row_sel_rgb, alpha.max(195)),
+                bg_row_combo: c_a(row_combo_rgb, alpha.max(205)),
+                border: c(border_rgb),
+                border_strong: c(border_strong_rgb),
+                border_outer: c(border_strong_rgb),
+                border_inner: c(border_rgb),
+                divider: c(border_rgb),
+                accent: c(self.accent),
+                accent_soft: c_a(accent_soft_rgb, if has_media { 225 } else { 255 }),
+                accent_alt: c(self.accent_alt),
+                header_bg: c_a(config_rgb, if has_media { alpha.max(220) } else { 255 }),
+                header_text: c([226, 232, 240]),
+                header_text_muted: c([148, 163, 184]),
+                canvas_text: c([226, 232, 240]),
+                canvas_text_muted: c([148, 163, 184]),
+                text_main: c([226, 232, 240]),
+                text_muted: c([148, 163, 184]),
+                text_dim: c([130, 145, 166]),
+                text_on_accent: c([16, 19, 26]),
+                accent_pos: c([110, 185, 152]),
+                bg_pos: c_a([24, 41, 36], alpha.max(215)),
+                accent_warn: c([212, 175, 106]),
+                bg_warn: c_a([43, 37, 26], alpha.max(215)),
+                accent_neg: c([214, 122, 130]),
+                bg_neg: c_a([46, 30, 34], alpha.max(215)),
+                accent_info: c([122, 149, 196]),
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct ThemePalette {
+    pub is_light_cards: bool,
+    pub rounding: f32,
     pub bg_app: Color32,
     pub bg_panel: Color32,
     pub bg_panel_solid: Color32,
+    #[allow(dead_code)]
     pub bg_config: Color32,
     pub bg_card: Color32,
+    #[allow(dead_code)]
+    pub bg_card_solid: Color32,
     pub bg_input: Color32,
     pub bg_row_alt: Color32,
     pub bg_row_sel: Color32,
     pub bg_row_combo: Color32,
+    #[allow(dead_code)]
     pub border: Color32,
     pub border_strong: Color32,
+    pub border_outer: Color32,
+    pub border_inner: Color32,
+    pub divider: Color32,
+    #[allow(dead_code)]
     pub accent: Color32,
     pub accent_soft: Color32,
     #[allow(dead_code)]
     pub accent_alt: Color32,
+    pub header_bg: Color32,
+    pub header_text: Color32,
+    pub header_text_muted: Color32,
+    pub canvas_text: Color32,
+    pub canvas_text_muted: Color32,
+    pub text_main: Color32,
+    pub text_muted: Color32,
+    pub text_dim: Color32,
+    pub text_on_accent: Color32,
+    pub accent_pos: Color32,
+    pub bg_pos: Color32,
+    pub accent_warn: Color32,
+    pub bg_warn: Color32,
+    pub accent_neg: Color32,
+    pub bg_neg: Color32,
+    pub accent_info: Color32,
+}
+
+/// Reusable Deepwoken-style double-bordered frame (outer `#1A1E1C` + inset inner `#8C897A`).
+pub fn double_border_frame(tp: &ThemePalette, fill: Color32, margin: Margin) -> Frame {
+    let r = Rounding::same(tp.rounding);
+    Frame::none()
+        .fill(fill)
+        .stroke(Stroke::new(1.0_f32, tp.border_outer))
+        .rounding(r)
+        .inner_margin(margin)
+}
+
+/// Paints the engraved inner border line inside a `double_border_frame` response rect.
+pub fn paint_inner_border(painter: &egui::Painter, rect: Rect, tp: &ThemePalette) {
+    let inset = rect.shrink(2.5);
+    if inset.width() > 4.0 && inset.height() > 4.0 {
+        painter.rect_stroke(
+            inset,
+            Rounding::same((tp.rounding - 0.5).max(0.5)),
+            Stroke::new(1.0_f32, tp.border_inner),
+        );
+    }
+}
+
+/// Draws a full double-bordered parchment card (outer dark stroke + inset moss/gray stroke).
+pub fn show_double_border_card<R>(
+    ui: &mut egui::Ui,
+    tp: &ThemePalette,
+    fill: Color32,
+    margin: Margin,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let inner = double_border_frame(tp, fill, margin).show(ui, add_contents);
+    paint_inner_border(ui.painter(), inner.response.rect, tp);
+    inner
+}
+
+/// Draws a crisp 1px horizontal divider rule (`#B5B09E` on parchment).
+pub fn wiki_divider(ui: &mut egui::Ui, tp: &ThemePalette) {
+    let w = ui.available_width().max(8.0);
+    let (r, _) = ui.allocate_exact_size(egui::Vec2::new(w, 1.0), Sense::hover());
+    ui.painter().rect_filled(r, Rounding::ZERO, tp.divider);
+}
+
+/// Darkens bright gem foreground tints when displayed on warm parchment so contrast stays >= 4.5:1.
+pub fn gem_text_color(fg_rgb: [u8; 3], tp: &ThemePalette) -> Color32 {
+    if !tp.is_light_cards {
+        return Color32::from_rgb(fg_rgb[0], fg_rgb[1], fg_rgb[2]);
+    }
+    let darken = |v: u8| ((v as f32 * 0.48).round() as u8).clamp(18, 165);
+    Color32::from_rgb(darken(fg_rgb[0]), darken(fg_rgb[1]), darken(fg_rgb[2]))
 }
 
 pub fn resolve_theme_path() -> PathBuf {
@@ -242,9 +413,9 @@ pub fn migrate_theme_if_outdated(cfg: &mut ThemeConfig) -> bool {
     if cfg.theme_version >= CURRENT_THEME_VERSION {
         return false;
     }
-    // Switch colors to the new eye-friendly Soft Charcoal palette once,
-    // while strictly preserving user's wallpaper/GIF/video settings.
-    cfg.apply_preset("Soft Charcoal");
+    // Upgrade palette once to Deepwoken Parchment & Dark Emerald/Slate,
+    // strictly preserving user's wallpaper/GIF/video settings.
+    cfg.apply_preset("Deepwoken Parchment");
     cfg.theme_version = CURRENT_THEME_VERSION;
     true
 }
@@ -275,6 +446,22 @@ pub fn save_theme(cfg: &ThemeConfig) -> Result<(), String> {
     fs::write(&path, data).map_err(|e| e.to_string())
 }
 
+/// Helper for subtle top-left corner ornament notch inside framed parchment sections.
+#[allow(dead_code)]
+pub fn paint_corner_ticks(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let len = 5.0;
+    let corners = [
+        (rect.left_top(), 1.0, 1.0),
+        (rect.right_top(), -1.0, 1.0),
+        (rect.left_bottom(), 1.0, -1.0),
+        (rect.right_bottom(), -1.0, -1.0),
+    ];
+    for (p, dx, dy) in corners {
+        painter.line_segment([p, Pos2::new(p.x + dx * len, p.y)], Stroke::new(1.2_f32, color));
+        painter.line_segment([p, Pos2::new(p.x, p.y + dy * len)], Stroke::new(1.2_f32, color));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,43 +469,48 @@ mod tests {
     #[test]
     fn theme_presets_and_palette_work() {
         let mut cfg = ThemeConfig::default();
-        assert_eq!(cfg.preset_name, "Soft Charcoal");
-        assert_eq!(cfg.bg_base, [19, 21, 26]);
-        assert_eq!(cfg.surface, [28, 31, 38]);
-        assert_eq!(cfg.accent, [107, 155, 210]);
+        assert_eq!(cfg.preset_name, "Deepwoken Parchment");
+        assert_eq!(cfg.bg_base, [14, 19, 17]);
+        assert_eq!(cfg.surface, [226, 222, 201]);
+        assert_eq!(cfg.accent, [62, 122, 85]);
         let p_solid = cfg.palette(false);
+        assert!(p_solid.is_light_cards);
         assert_eq!(p_solid.bg_card.a(), 255);
+        assert_eq!(p_solid.text_main, Color32::from_rgb(31, 29, 26));
+        assert_eq!(p_solid.border_outer, Color32::from_rgb(26, 30, 28));
+        assert_eq!(p_solid.border_inner, Color32::from_rgb(140, 137, 122));
 
         cfg.apply_preset("Solar Gold");
         cfg.panel_opacity = 0.7;
         let p_glass = cfg.palette(true);
+        assert!(!p_glass.is_light_cards);
         assert!(p_glass.bg_card.a() < 200);
         assert!(p_glass.bg_app.a() < 120);
         assert_eq!(p_glass.accent, Color32::from_rgb(251, 191, 36));
     }
 
     #[test]
-    fn migrate_theme_switches_to_soft_charcoal_and_preserves_media() {
+    fn migrate_theme_switches_to_parchment_and_preserves_media() {
         let mut old: ThemeConfig = serde_json::from_str(
             r#"{
-                "presetName": "Obsidian Blue",
-                "accent": [96, 165, 250],
-                "accentAlt": [29, 78, 216],
-                "bgBase": [6, 8, 13],
-                "surface": [13, 18, 29],
+                "presetName": "Soft Charcoal",
+                "accent": [107, 155, 210],
+                "accentAlt": [78, 122, 168],
+                "bgBase": [19, 21, 26],
+                "surface": [28, 31, 38],
                 "bgMediaPath": "C:\\wall.mp4",
                 "bgFit": "Cover",
                 "bgDim": 0.2,
                 "panelOpacity": 0.72,
                 "mediaPaused": true,
                 "videoFps": 24,
-                "themeVersion": 1
+                "themeVersion": 2
             }"#,
         )
         .unwrap();
-        assert_eq!(old.theme_version, 1);
+        assert_eq!(old.theme_version, 2);
         assert!(migrate_theme_if_outdated(&mut old));
-        assert_eq!(old.preset_name, "Soft Charcoal");
+        assert_eq!(old.preset_name, "Deepwoken Parchment");
         assert_eq!(old.bg_media_path.as_deref(), Some("C:\\wall.mp4"));
         assert!((old.panel_opacity - 0.72).abs() < 1e-6);
         assert!(old.media_paused);

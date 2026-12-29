@@ -9,7 +9,7 @@ mod theme;
 mod ui;
 mod updater;
 
-use ui::AppTab;
+use ui::{AppTab, WikiSelection};
 
 use eframe::egui::{
     self, Align, Align2, Color32, ComboBox, DragValue, FontData, FontDefinitions, FontFamily,
@@ -41,27 +41,7 @@ fn pal() -> ThemePalette {
     ACTIVE_PAL.with(|c| c.get())
 }
 
-// Design Tokens — Soft Slate Charcoal Dark Mode (WCAG AA >= 4.5:1 verified)
-const BG_APP: Color32 = Color32::from_rgb(19, 21, 26);            // #13151A Soft Slate Charcoal
-const BG_CARD: Color32 = Color32::from_rgb(28, 31, 38);           // #1C1F26 Matte Card Surface
-const BG_INPUT: Color32 = Color32::from_rgb(35, 39, 48);          // #232730 Subtle Input Surface
-const BORDER: Color32 = Color32::from_rgb(42, 47, 58);            // #2A2F3A Thin Hairline Border
-const BORDER_STRONG: Color32 = Color32::from_rgb(59, 66, 82);     // #3B4252 Interactive Border
-const SCRIM: Color32 = Color32::from_rgba_premultiplied(8, 10, 14, 178);
-
-const TEXT_MAIN: Color32 = Color32::from_rgb(226, 232, 240);      // #E2E8F0 (13.38:1 on BG_CARD)
-const TEXT_MUTED: Color32 = Color32::from_rgb(148, 163, 184);     // #94A3B8 (6.43:1 on BG_CARD)
-const TEXT_DIM: Color32 = Color32::from_rgb(130, 145, 166);       // #8291A6 (5.14:1 on BG_CARD)
-
-const ACCENT_CYAN: Color32 = Color32::from_rgb(107, 155, 210);    // #6B9BD2 Soft Slate Blue (5.69:1)
-const ACCENT_CYAN_SOFT: Color32 = Color32::from_rgb(38, 49, 65);  // #263141 Muted Blue Tint
-const ACCENT_INDIGO: Color32 = Color32::from_rgb(122, 149, 196);  // #7A95C4 Soft Steel Blue
-const ACCENT_GREEN: Color32 = Color32::from_rgb(110, 185, 152);   // #6EB998 Soft Emerald (7.11:1)
-const BG_GREEN: Color32 = Color32::from_rgb(24, 41, 36);          // #182924 Muted Green Surface
-const ACCENT_AMBER: Color32 = Color32::from_rgb(212, 175, 106);   // #D4AF6A Soft Warm Sand (7.96:1)
-const BG_AMBER: Color32 = Color32::from_rgb(43, 37, 26);          // #2B251A Muted Amber Surface
-const ACCENT_ROSE: Color32 = Color32::from_rgb(214, 122, 130);    // #D67A82 Muted Dusty Rose (5.47:1)
-const BG_ROSE: Color32 = Color32::from_rgb(46, 30, 34);           // #2E1E22 Muted Rose Surface
+const SCRIM: Color32 = Color32::from_rgba_premultiplied(8, 12, 10, 175);
 
 const FONT_BOLD_NAME: &str = "bold";
 
@@ -165,7 +145,7 @@ fn paint_icon(painter: &egui::Painter, rect: Rect, kind: IconKind, color: Color3
 fn card_header_with_icon(ui: &mut egui::Ui, icon: IconKind, icon_color: Color32, title: &str) {
     let (ir, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
     paint_icon(ui.painter(), ir, icon, icon_color);
-    ui.label(rt_bold(title, 13.0, TEXT_MAIN));
+    ui.label(rt_bold(title, 13.0, pal().text_main));
 }
 
 struct ModModalState {
@@ -228,6 +208,11 @@ struct BalancerApp {
     compare_a_idx: usize,
     compare_b_idx: usize,
 
+    show_wiki_sidebar: bool,
+    wiki_selection: WikiSelection,
+    wiki_search: String,
+    wiki_recent: Vec<WikiSelection>,
+
     feint_mantra_id: String,
     feint_followup_mode: u8, // 0 = same (A -> A), 1 = other (A -> B), 2 = full combo
     feint_followup_id: String,
@@ -246,7 +231,7 @@ impl BalancerApp {
         let theme_cfg = theme::load_theme();
         let initial_pal = theme_cfg.palette(false);
         ACTIVE_PAL.with(|c| c.set(initial_pal));
-        apply_dark_theme(&cc.egui_ctx, &initial_pal);
+        apply_theme(&cc.egui_ctx, &initial_pal);
 
         let mantras = load_mantras();
         let mut categories = vec!["ALL".to_string()];
@@ -292,6 +277,10 @@ impl BalancerApp {
             show_compare_modal: false,
             compare_a_idx: 0,
             compare_b_idx: 1,
+            show_wiki_sidebar: true,
+            wiki_selection: WikiSelection::None,
+            wiki_search: String::new(),
+            wiki_recent: Vec::new(),
             feint_mantra_id: String::new(),
             feint_followup_mode: 0,
             feint_followup_id: String::new(),
@@ -302,6 +291,31 @@ impl BalancerApp {
             bg_init_done: false,
             show_theme_modal: false,
         }
+    }
+
+    fn push_wiki_recent(&mut self, sel: WikiSelection) {
+        if sel == WikiSelection::None {
+            return;
+        }
+        self.wiki_recent.retain(|x| x != &sel);
+        self.wiki_recent.insert(0, sel);
+        if self.wiki_recent.len() > 6 {
+            self.wiki_recent.truncate(6);
+        }
+    }
+
+    fn select_wiki_mantra(&mut self, id: &str) {
+        let sel = WikiSelection::Mantra(id.to_string());
+        self.wiki_selection = sel.clone();
+        self.push_wiki_recent(sel);
+        self.show_wiki_sidebar = true;
+    }
+
+    fn select_wiki_equipment(&mut self, idx: usize) {
+        let sel = WikiSelection::Equipment(idx);
+        self.wiki_selection = sel.clone();
+        self.push_wiki_recent(sel);
+        self.show_wiki_sidebar = true;
     }
 
     fn any_modal_open(&self) -> bool {
@@ -535,6 +549,7 @@ impl BalancerApp {
             return;
         };
         let per_cap = self.state.mod_per_type_cap();
+        let tp = pal();
         let mut keep_open = true;
         let mut apply = false;
 
@@ -550,7 +565,7 @@ impl BalancerApp {
                         per_cap, m.category, m.mtype
                     ))
                     .size(11.0)
-                    .color(TEXT_MUTED),
+                    .color(tp.text_muted),
                 );
                 ui.add_space(8.0);
 
@@ -560,7 +575,7 @@ impl BalancerApp {
                 let preview = self.state.calc_cost(&preview_it);
 
                 ui.horizontal(|ui| {
-                    ui.label(rt_bold("Spark:", 12.0, TEXT_MAIN));
+                    ui.label(rt_bold("Spark:", 12.0, tp.text_main));
                     ComboBox::from_id_salt("modal_spark")
                         .width(200.0)
                         .selected_text(if modal.temp_spark == "None" {
@@ -576,15 +591,15 @@ impl BalancerApp {
                         });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         Frame::none()
-                            .fill(ACCENT_CYAN_SOFT)
-                            .stroke(Stroke::new(1.0_f32, ACCENT_CYAN.linear_multiply(0.6)))
-                            .rounding(Rounding::same(6.0))
+                            .fill(tp.header_bg)
+                            .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                            .rounding(Rounding::same(tp.rounding))
                             .inner_margin(Margin::symmetric(10.0, 4.0))
                             .show(ui, |ui| {
                                 ui.label(rt_bold(
                                     format!("{} Ether  •  {}/18 mod", preview.final_cost, preview.total_mods),
-                                    12.5,
-                                    ACCENT_CYAN,
+                                    12.0,
+                                    tp.header_text,
                                 ));
                             });
                     });
@@ -607,8 +622,8 @@ impl BalancerApp {
                     &mut modal.temp_mods,
                 );
 
-                ui.add_space(12.0);
-                ui.separator();
+                ui.add_space(10.0);
+                theme::wiki_divider(ui, &tp);
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui.button("Về mặc định Sheet").clicked() {
@@ -626,9 +641,11 @@ impl BalancerApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
                             .add(
-                                egui::Button::new(rt_bold("Xong", 12.0, BG_APP))
-                                    .fill(ACCENT_CYAN)
-                                    .min_size(Vec2::new(72.0, 28.0)),
+                                egui::Button::new(rt_bold("Xong", 11.5, tp.header_text))
+                                    .fill(tp.header_bg)
+                                    .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                                    .rounding(Rounding::same(tp.rounding))
+                                    .min_size(Vec2::new(72.0, 26.0)),
                             )
                             .clicked()
                         {
@@ -659,6 +676,7 @@ impl BalancerApp {
         if !self.show_presets {
             return;
         }
+        let tp = pal();
         let mut open = true;
         let mut load_idx: Option<usize> = None;
         let mut del_idx: Option<usize> = None;
@@ -682,8 +700,10 @@ impl BalancerApp {
                     }
                     if ui
                         .add(
-                            egui::Button::new(rt_bold("Lưu", 12.0, BG_APP))
-                                .fill(ACCENT_CYAN)
+                            egui::Button::new(rt_bold("Lưu", 11.5, tp.header_text))
+                                .fill(tp.header_bg)
+                                .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                                .rounding(Rounding::same(tp.rounding))
                                 .min_size(Vec2::new(66.0, 28.0)),
                         )
                         .clicked()
@@ -695,44 +715,44 @@ impl BalancerApp {
                 ui.add_space(6.0);
                 if let Some(w) = &self.presets_warning {
                     Frame::none()
-                        .fill(BG_ROSE)
-                        .stroke(Stroke::new(1.0_f32, ACCENT_ROSE))
-                        .rounding(Rounding::same(6.0))
+                        .fill(tp.bg_neg)
+                        .stroke(Stroke::new(1.0_f32, tp.accent_neg))
+                        .rounding(Rounding::same(tp.rounding))
                         .inner_margin(Margin::symmetric(8.0, 6.0))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(w).size(10.5).color(ACCENT_ROSE));
+                            ui.label(RichText::new(w).size(10.5).color(tp.accent_neg));
                         });
                     ui.add_space(6.0);
                 }
                 ui.label(
                     RichText::new(format!("Lưu tại: {}", model::resolve_presets_path().display()))
                         .size(10.0)
-                        .color(TEXT_DIM),
+                        .color(tp.text_dim),
                 );
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
 
                 ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                     if self.presets.is_empty() {
-                        ui.label(RichText::new("Chưa có preset nào được lưu.").color(TEXT_DIM));
+                        ui.label(RichText::new("Chưa có preset nào được lưu.").color(tp.text_dim));
                     } else {
                         for (i, p) in self.presets.iter().enumerate() {
                             Frame::none()
-                                .fill(BG_INPUT)
-                                .stroke(Stroke::new(1.0_f32, BORDER))
-                                .rounding(Rounding::same(6.0))
+                                .fill(tp.bg_input)
+                                .stroke(Stroke::new(1.0_f32, tp.border_inner))
+                                .rounding(Rounding::same(tp.rounding))
                                 .inner_margin(Margin::symmetric(10.0, 7.0))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         ui.vertical(|ui| {
-                                            ui.label(rt_bold(&p.name, 12.5, TEXT_MAIN));
+                                            ui.label(rt_bold(&p.name, 12.0, tp.text_main));
                                             ui.label(
                                                 RichText::new(format!("{} Mantra  •  {} Ether", p.count, p.max_ether))
                                                     .size(10.5)
-                                                    .color(TEXT_MUTED),
+                                                    .color(tp.text_muted),
                                             );
                                         });
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if ui.small_button(RichText::new("Xóa").color(ACCENT_ROSE)).clicked() {
+                                            if ui.small_button(RichText::new("Xóa").color(tp.accent_neg)).clicked() {
                                                 del_idx = Some(i);
                                             }
                                             if ui.small_button("Mở").clicked() {
@@ -813,6 +833,7 @@ impl BalancerApp {
         if !self.show_reset_confirm {
             return;
         }
+        let tp = pal();
         let mut close = false;
         let win_resp = Window::new("Xác nhận Reset")
             .collapsible(false)
@@ -823,16 +844,17 @@ impl BalancerApp {
                 ui.label(
                     RichText::new("Xóa toàn bộ Mantra đã chọn và đưa Modifier về mặc định Sheet?")
                         .size(12.0)
-                        .color(TEXT_MAIN),
+                        .color(tp.text_main),
                 );
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
                             .add(
-                                egui::Button::new(rt_bold("Xác nhận Reset", 11.5, Color32::WHITE))
-                                    .fill(Color32::from_rgb(190, 38, 70))
-                                    .min_size(Vec2::new(110.0, 28.0)),
+                                egui::Button::new(rt_bold("Xác nhận Reset", 11.5, tp.header_text))
+                                    .fill(tp.accent_neg)
+                                    .rounding(Rounding::same(tp.rounding))
+                                    .min_size(Vec2::new(110.0, 26.0)),
                             )
                             .clicked()
                         {
@@ -859,6 +881,7 @@ impl BalancerApp {
         if !self.show_update_modal {
             return;
         }
+        let tp = pal();
         let mut open = true;
         let mut trigger_check = false;
         let mut trigger_install: Option<ReleaseInfo> = None;
@@ -874,23 +897,23 @@ impl BalancerApp {
                     card_header_with_icon(
                         ui,
                         IconKind::Update,
-                        ACCENT_CYAN,
+                        tp.accent_pos,
                         &format!("Phiên bản hiện tại: v{}", APP_VERSION),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.hyperlink_to(
-                            RichText::new("Mở GitHub Repo").size(11.0).color(ACCENT_CYAN),
+                            RichText::new("Mở GitHub Repo").size(11.0).color(tp.accent_pos),
                             format!("https://github.com/{}", REPO_SLUG),
                         );
                     });
                 });
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
 
                 match &self.update_state {
                     UpdateUiState::Idle => {
                         ui.label(
                             RichText::new("Bấm \"Kiểm tra lại\" để kiểm tra bản phát hành mới.")
-                                .color(TEXT_MUTED),
+                                .color(tp.text_muted),
                         );
                     }
                     UpdateUiState::Checking => {
@@ -902,22 +925,22 @@ impl BalancerApp {
                     UpdateUiState::UpToDate(v) => {
                         ui.label(rt_bold(
                             format!("Bạn đang dùng phiên bản mới nhất (v{}).", v),
-                            12.5,
-                            ACCENT_GREEN,
+                            12.0,
+                            tp.accent_pos,
                         ));
                     }
                     UpdateUiState::Available(info) => {
                         ui.label(rt_bold(
                             format!("Đã có bản mới: {}  (hiện tại v{})", info.tag_name, APP_VERSION),
-                            14.0,
-                            ACCENT_GREEN,
+                            13.5,
+                            tp.accent_pos,
                         ));
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Ghi chú phát hành:").size(11.5).color(TEXT_MUTED));
+                        ui.label(RichText::new("Ghi chú phát hành:").size(11.0).color(tp.text_muted));
                         Frame::none()
-                            .fill(BG_INPUT)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .rounding(Rounding::same(6.0))
+                            .fill(tp.bg_input)
+                            .stroke(Stroke::new(1.0_f32, tp.border_inner))
+                            .rounding(Rounding::same(tp.rounding))
                             .inner_margin(Margin::same(10.0))
                             .show(ui, |ui| {
                                 ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
@@ -926,23 +949,24 @@ impl BalancerApp {
                                     } else {
                                         info.notes.trim()
                                     };
-                                    ui.label(RichText::new(notes).size(11.5).color(TEXT_MAIN));
+                                    ui.label(RichText::new(notes).size(11.5).color(tp.text_main));
                                 });
                             });
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             if ui
                                 .add(
-                                    egui::Button::new(rt_bold("Tải & Cập nhật ngay", 12.0, BG_APP))
-                                        .fill(ACCENT_GREEN)
-                                        .min_size(Vec2::new(150.0, 30.0)),
+                                    egui::Button::new(rt_bold("Tải & Cập nhật ngay", 11.5, tp.header_text))
+                                        .fill(tp.header_bg)
+                                        .rounding(Rounding::same(tp.rounding))
+                                        .min_size(Vec2::new(150.0, 28.0)),
                                 )
                                 .clicked()
                             {
                                 trigger_install = Some(info.clone());
                             }
                             ui.hyperlink_to(
-                                RichText::new("Mở trang Release").color(ACCENT_CYAN),
+                                RichText::new("Mở trang Release").color(tp.accent_pos),
                                 &info.html_url,
                             );
                         });
@@ -950,8 +974,8 @@ impl BalancerApp {
                     UpdateUiState::Downloading { info, done, total } => {
                         ui.label(rt_bold(
                             format!("Đang tải {} ({})...", info.asset_name, info.tag_name),
-                            12.5,
-                            ACCENT_CYAN,
+                            12.0,
+                            tp.accent_pos,
                         ));
                         let frac = total
                             .filter(|&t| t > 0)
@@ -967,22 +991,22 @@ impl BalancerApp {
                             ),
                             None => format!("{:.2} MB...", mb_done),
                         };
-                        ui.label(RichText::new(detail).size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new(detail).size(11.0).color(tp.text_muted));
                     }
                     UpdateUiState::Error(msg) => {
                         Frame::none()
-                            .fill(BG_ROSE)
-                            .stroke(Stroke::new(1.0_f32, ACCENT_ROSE))
-                            .rounding(Rounding::same(6.0))
+                            .fill(tp.bg_neg)
+                            .stroke(Stroke::new(1.0_f32, tp.accent_neg))
+                            .rounding(Rounding::same(tp.rounding))
                             .inner_margin(Margin::same(10.0))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(msg).size(11.5).color(ACCENT_ROSE));
+                                ui.label(RichText::new(msg).size(11.5).color(tp.accent_neg));
                             });
                     }
                 }
 
                 ui.add_space(8.0);
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
                 ui.horizontal(|ui| {
                     let busy = matches!(
                         self.update_state,
@@ -994,7 +1018,7 @@ impl BalancerApp {
                     ui.label(
                         RichText::new("Presets tại %AppData% luôn được giữ nguyên.")
                             .size(10.5)
-                            .color(TEXT_DIM),
+                            .color(tp.text_dim),
                     );
                 });
             });
@@ -1018,6 +1042,7 @@ impl BalancerApp {
         if !self.show_url_modal {
             return;
         }
+        let tp = pal();
         let mut open = true;
         let mut do_fetch = false;
 
@@ -1031,7 +1056,7 @@ impl BalancerApp {
                 ui.label(
                     RichText::new("Dán link build hoặc mã ID (vd: https://deepwoken.co/builder?id=u8pI1nZh hoặc u8pI1nZh)")
                         .size(11.5)
-                        .color(TEXT_MUTED),
+                        .color(tp.text_muted),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -1046,10 +1071,12 @@ impl BalancerApp {
                     }
                     let fetch_btn = egui::Button::new(rt_bold(
                         if self.url_loading { "Đang tải..." } else { "Nhập build" },
-                        12.0,
-                        BG_APP,
+                        11.5,
+                        tp.header_text,
                     ))
-                    .fill(ACCENT_CYAN)
+                    .fill(tp.header_bg)
+                    .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                    .rounding(Rounding::same(tp.rounding))
                     .min_size(Vec2::new(92.0, 28.0));
                     if ui.add_enabled(!self.url_loading, fetch_btn).clicked() {
                         do_fetch = true;
@@ -1067,12 +1094,12 @@ impl BalancerApp {
                 if let Some(ref err) = self.url_error {
                     ui.add_space(8.0);
                     Frame::none()
-                        .fill(BG_ROSE)
-                        .stroke(Stroke::new(1.0_f32, ACCENT_ROSE))
-                        .rounding(Rounding::same(6.0))
+                        .fill(tp.bg_neg)
+                        .stroke(Stroke::new(1.0_f32, tp.accent_neg))
+                        .rounding(Rounding::same(tp.rounding))
                         .inner_margin(Margin::same(9.0))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(err).size(11.5).color(ACCENT_ROSE));
+                            ui.label(RichText::new(err).size(11.5).color(tp.accent_neg));
                         });
                 }
 
@@ -1080,7 +1107,7 @@ impl BalancerApp {
                 ui.label(
                     RichText::new("Tự động đồng bộ: INT/WLP/Erudition, Outfit, Neuroplasticity, Neural Overload, Bluestone Boots, Mantras và toàn bộ stat Equipment (441 món nhúng sẵn).")
                         .size(10.5)
-                        .color(TEXT_DIM),
+                        .color(tp.text_dim),
                 );
             });
 
@@ -1111,6 +1138,7 @@ impl BalancerApp {
             self.show_equip_modal = false;
             return;
         };
+        let tp = pal();
         let mut open = true;
         let win_resp = Window::new("Equipment — Wiki Inspector")
             .collapsible(false)
@@ -1121,23 +1149,23 @@ impl BalancerApp {
             .show(ctx, |ui| {
                 ui.set_width(832.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(rt_bold(format!("Tổng: {} món", eq_sum.items.len()), 12.0, pal().accent));
-                    ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("HP +{}", eq_sum.total_health), 12.0, ACCENT_GREEN));
-                    ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("Ether +{}", eq_sum.total_ether), 12.0, pal().accent));
-                    ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("Phys +{:.0}%", eq_sum.total_phys), 12.0, ACCENT_AMBER));
-                    ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("Elem +{:.0}%", eq_sum.total_elem), 12.0, ACCENT_INDIGO));
-                    ui.label(RichText::new("•").color(TEXT_DIM));
-                    ui.label(rt_bold(format!("Posture +{}", eq_sum.total_posture), 12.0, TEXT_MAIN));
+                    ui.label(rt_bold(format!("Tổng: {} món", eq_sum.items.len()), 11.5, tp.text_main));
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                    ui.label(rt_bold(format!("HP +{}", eq_sum.total_health), 11.5, tp.accent_pos));
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                    ui.label(rt_bold(format!("Ether +{}", eq_sum.total_ether), 11.5, tp.accent_pos));
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                    ui.label(rt_bold(format!("Phys +{:.0}%", eq_sum.total_phys), 11.5, tp.accent_warn));
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                    ui.label(rt_bold(format!("Elem +{:.0}%", eq_sum.total_elem), 11.5, tp.accent_info));
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                    ui.label(rt_bold(format!("Posture +{}", eq_sum.total_posture), 11.5, tp.text_main));
                     if eq_sum.total_sanity > 0 {
-                        ui.label(RichText::new("•").color(TEXT_DIM));
-                        ui.label(rt_bold(format!("Sanity +{}", eq_sum.total_sanity), 12.0, TEXT_MUTED));
+                        ui.label(RichText::new("•").color(tp.text_dim));
+                        ui.label(rt_bold(format!("Sanity +{}", eq_sum.total_sanity), 11.5, tp.text_muted));
                     }
                 });
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
 
                 ScrollArea::vertical().id_salt("equip_modal_scroll").max_height(500.0).show(ui, |ui| {
                     ui::draw_equipment_wiki_browser(ui, &eq_sum, &mut self.selected_equip_idx, "modal");
@@ -1147,7 +1175,7 @@ impl BalancerApp {
                 ui.label(
                     RichText::new("Lưu ý: Chỉ số đồ tính theo DB deepwoken.co (innate + pips + Quality Stars + Drowned). Một số pip hiếm có thể chênh ±1 so với roll thực tế trong game.")
                         .size(10.0)
-                        .color(TEXT_DIM),
+                        .color(tp.text_dim),
                 );
             });
 
@@ -1163,6 +1191,7 @@ impl BalancerApp {
         if !self.show_theme_modal {
             return;
         }
+        let tp = pal();
         let mut open = true;
         let mut dirty = false;
         let mut pick_media = false;
@@ -1173,10 +1202,10 @@ impl BalancerApp {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(520.0)
+            .default_width(530.0)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(rt_bold("1. Bộ màu có sẵn", 12.0, pal().accent));
+                ui.label(rt_bold("1. Bộ màu có sẵn", 12.0, tp.accent_pos));
                 ui.add_space(4.0);
                 egui::Grid::new("theme_presets_grid")
                     .num_columns(3)
@@ -1186,18 +1215,23 @@ impl BalancerApp {
                             let active = self.theme_cfg.preset_name == pr.name;
                             let ac = Color32::from_rgb(pr.accent[0], pr.accent[1], pr.accent[2]);
                             let bg = Color32::from_rgb(pr.surface[0], pr.surface[1], pr.surface[2]);
+                            let txt_col = if pr.is_parchment {
+                                Color32::from_rgb(31, 29, 26)
+                            } else {
+                                Color32::from_rgb(226, 232, 240)
+                            };
                             let btn = egui::Button::new(rt_bold(
                                 format!("● {}", pr.name),
-                                11.0,
-                                if active { ac } else { TEXT_MAIN },
+                                10.5,
+                                if active && !pr.is_parchment { ac } else { txt_col },
                             ))
                             .fill(bg)
                             .stroke(Stroke::new(
-                                if active { 1.8_f32 } else { 1.0_f32 },
-                                if active { ac } else { pal().border_strong },
+                                if active { 2.0_f32 } else { 1.0_f32 },
+                                if active { ac } else { tp.border_strong },
                             ))
-                            .rounding(Rounding::same(6.0))
-                            .min_size(Vec2::new(155.0, 28.0));
+                            .rounding(Rounding::same(tp.rounding))
+                            .min_size(Vec2::new(158.0, 28.0));
                             if ui.add(btn).clicked() {
                                 self.theme_cfg.apply_preset(pr.name);
                                 dirty = true;
@@ -1209,32 +1243,32 @@ impl BalancerApp {
                     });
 
                 ui.add_space(10.0);
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
                 ui.add_space(4.0);
-                ui.label(rt_bold("2. Tùy chỉnh màu sắc chi tiết", 12.0, pal().accent));
+                ui.label(rt_bold("2. Tùy chỉnh màu sắc chi tiết", 12.0, tp.accent_pos));
                 ui.add_space(4.0);
                 egui::Grid::new("theme_colors_grid")
                     .num_columns(4)
                     .spacing([14.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Accent chính:").size(11.5).color(TEXT_MUTED));
+                        ui.label(RichText::new("Accent chính:").size(11.5).color(tp.text_muted));
                         if ui.color_edit_button_srgb(&mut self.theme_cfg.accent).changed() {
                             self.theme_cfg.preset_name = "Custom".to_string();
                             dirty = true;
                         }
-                        ui.label(RichText::new("Accent phụ:").size(11.5).color(TEXT_MUTED));
+                        ui.label(RichText::new("Accent phụ:").size(11.5).color(tp.text_muted));
                         if ui.color_edit_button_srgb(&mut self.theme_cfg.accent_alt).changed() {
                             self.theme_cfg.preset_name = "Custom".to_string();
                             dirty = true;
                         }
                         ui.end_row();
 
-                        ui.label(RichText::new("Màu nền chính:").size(11.5).color(TEXT_MUTED));
+                        ui.label(RichText::new("Màu nền chính:").size(11.5).color(tp.text_muted));
                         if ui.color_edit_button_srgb(&mut self.theme_cfg.bg_base).changed() {
                             self.theme_cfg.preset_name = "Custom".to_string();
                             dirty = true;
                         }
-                        ui.label(RichText::new("Màu thẻ (Card):").size(11.5).color(TEXT_MUTED));
+                        ui.label(RichText::new("Màu thẻ (Card):").size(11.5).color(tp.text_muted));
                         if ui.color_edit_button_srgb(&mut self.theme_cfg.surface).changed() {
                             self.theme_cfg.preset_name = "Custom".to_string();
                             dirty = true;
@@ -1243,17 +1277,17 @@ impl BalancerApp {
                     });
 
                 ui.add_space(10.0);
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
                 ui.add_space(4.0);
-                ui.label(rt_bold("3. Hình nền / GIF động / Video", 12.0, pal().accent));
+                ui.label(rt_bold("3. Hình nền / GIF động / Video", 12.0, tp.accent_pos));
                 ui.add_space(4.0);
 
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(
-                            egui::Button::new(rt_bold("Chọn Ảnh / GIF / Video", 11.5, Color32::from_rgb(5, 8, 15)))
-                                .fill(pal().accent)
-                                .rounding(Rounding::same(6.0)),
+                            egui::Button::new(rt_bold("Chọn Ảnh / GIF / Video", 11.5, tp.header_text))
+                                .fill(tp.header_bg)
+                                .rounding(Rounding::same(tp.rounding)),
                         )
                         .clicked()
                     {
@@ -1265,7 +1299,7 @@ impl BalancerApp {
                             self.theme_cfg.media_paused = !self.theme_cfg.media_paused;
                             dirty = true;
                         }
-                        if ui.button(RichText::new("Xóa nền").color(ACCENT_ROSE)).clicked() {
+                        if ui.button(RichText::new("Xóa nền").color(tp.accent_neg)).clicked() {
                             clear_media = true;
                         }
                     }
@@ -1276,20 +1310,16 @@ impl BalancerApp {
                         .file_name()
                         .and_then(|s| s.to_str())
                         .unwrap_or(p.as_str());
-                    ui.label(
-                        RichText::new(format!("File: {}", fname))
-                            .size(11.0)
-                            .color(TEXT_MAIN),
-                    );
+                    ui.label(RichText::new(format!("File: {}", fname)).size(11.0).color(tp.text_main));
                 }
                 if let Some(ref st) = self.bg_player.status_msg {
                     ui.label(
                         RichText::new(st)
                             .size(10.5)
                             .color(if st.contains("Chưa có ffmpeg") || st.contains("Lỗi") || st.contains("Không") {
-                                ACCENT_AMBER
+                                tp.accent_warn
                             } else {
-                                ACCENT_GREEN
+                                tp.accent_pos
                             }),
                     );
                 }
@@ -1298,7 +1328,7 @@ impl BalancerApp {
                         ui.label(
                             RichText::new("Ảnh & GIF chạy thẳng. Để phát Video (.mp4/.webm/.mov/.mkv) cần ffmpeg:")
                                 .size(10.5)
-                                .color(TEXT_DIM),
+                                .color(tp.text_dim),
                         );
                         if ui.small_button("Copy lệnh cài FFmpeg").clicked() {
                             copy_ffmpeg_cmd = true;
@@ -1308,7 +1338,7 @@ impl BalancerApp {
 
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Chế độ khung:").size(11.0).color(TEXT_MUTED));
+                    ui.label(RichText::new("Chế độ khung:").size(11.0).color(tp.text_muted));
                     if ui.selectable_value(&mut self.theme_cfg.bg_fit, BgFit::Cover, "Cover (phủ kín)").changed() {
                         dirty = true;
                     }
@@ -1318,20 +1348,20 @@ impl BalancerApp {
                 });
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Độ tối phủ nền:").size(11.0).color(TEXT_MUTED));
+                    ui.label(RichText::new("Độ tối phủ nền:").size(11.0).color(tp.text_muted));
                     if ui.add(Slider::new(&mut self.theme_cfg.bg_dim, 0.0..=0.90).custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as i32))).changed() {
                         dirty = true;
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Độ đặc thẻ (Glass):").size(11.0).color(TEXT_MUTED));
+                    ui.label(RichText::new("Độ đặc thẻ (Glass):").size(11.0).color(tp.text_muted));
                     if ui.add(Slider::new(&mut self.theme_cfg.panel_opacity, 0.35..=1.0).custom_formatter(|v, _| format!("{}%", (v * 100.0).round() as i32))).changed() {
                         dirty = true;
                     }
                 });
                 if self.bg_player.active_kind() == Some(bg_media::MediaKind::Video) {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("FPS Video:").size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new("FPS Video:").size(11.0).color(tp.text_muted));
                         if ui.add(Slider::new(&mut self.theme_cfg.video_fps, 8..=30).suffix(" fps")).changed() {
                             dirty = true;
                         }
@@ -1339,18 +1369,18 @@ impl BalancerApp {
                 }
 
                 ui.add_space(8.0);
-                ui.separator();
+                theme::wiki_divider(ui, &tp);
                 ui.horizontal(|ui| {
-                    if ui.button("Mặc định (Abyssal Navy)").clicked() {
+                    if ui.button("Mặc định (Deepwoken Parchment)").clicked() {
                         self.theme_cfg = ThemeConfig::default();
                         self.bg_player.clear();
                         dirty = true;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("Tự lưu vào %AppData%\\DeepwokenEtherBalancer\\theme.json")
-                                .size(10.0)
-                                .color(TEXT_DIM),
+                            RichText::new("Tự lưu tại %AppData%\\DeepwokenEtherBalancer\\theme.json")
+                                .size(9.5)
+                                .color(tp.text_dim),
                         );
                     });
                 });
@@ -1430,12 +1460,12 @@ impl BalancerApp {
             .show(ctx, |ui| {
                 let tp_toast = pal();
                 Frame::none()
-                    .fill(tp_toast.accent_soft)
-                    .stroke(Stroke::new(1.2_f32, tp_toast.accent))
-                    .rounding(Rounding::same(8.0))
+                    .fill(tp_toast.header_bg)
+                    .stroke(Stroke::new(1.5_f32, tp_toast.accent_pos))
+                    .rounding(Rounding::same(tp_toast.rounding))
                     .inner_margin(Margin::symmetric(14.0, 9.0))
                     .show(ui, |ui| {
-                        ui.label(rt_bold(msg, 12.0, TEXT_MAIN));
+                        ui.label(rt_bold(msg, 11.5, tp_toast.header_text));
                     });
             });
     }
@@ -1473,7 +1503,7 @@ impl eframe::App for BalancerApp {
 
         let cur_pal = self.theme_cfg.palette(self.bg_player.has_active_media());
         ACTIVE_PAL.with(|c| c.set(cur_pal));
-        apply_dark_theme(ctx, &cur_pal);
+        apply_theme(ctx, &cur_pal);
 
         self.poll_updater(ctx);
         self.poll_url_fetch(ctx);
@@ -1482,42 +1512,50 @@ impl eframe::App for BalancerApp {
         let metrics = ui::BuildMetrics::compute(self);
         let sel_count = metrics.selected.len();
 
-        // 1) Minimalist Header
+        // 1) Optional Right Quick Wiki Inspector Sidebar (toggleable, full-height like deepwoken.co)
+        if self.show_wiki_sidebar {
+            egui::SidePanel::right("wiki_sidebar")
+                .resizable(true)
+                .default_width(292.0)
+                .width_range(248.0..=360.0)
+                .frame(
+                    Frame::none()
+                        .fill(cur_pal.bg_panel)
+                        .stroke(Stroke::new(1.0_f32, cur_pal.border_outer))
+                        .inner_margin(Margin::same(10.0)),
+                )
+                .show(ctx, |ui| ui::draw_wiki_sidebar(self, ui));
+        }
+
+        // 2) Parchment Double-Border Header (Build Name + Action Strip + Row 2 Quick Metrics)
         egui::TopBottomPanel::top("header")
             .frame(
                 Frame::none()
-                    .fill(cur_pal.bg_panel)
-                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
-                    .inner_margin(Margin::symmetric(18.0, 10.0)),
+                    .fill(cur_pal.bg_app)
+                    .inner_margin(Margin::symmetric(14.0, 10.0)),
             )
-            .show(ctx, |ui| ui::draw_header(self, ui));
+            .show(ctx, |ui| ui::draw_header(self, ui, &metrics));
 
-        // 2) Clear 4-Tab Navigation Bar
+        // 3) Full-Width Connected 4-Tab Bar (Setup | Mantras | Simulator | Summary)
         egui::TopBottomPanel::top("tab_bar")
             .frame(
                 Frame::none()
-                    .fill(cur_pal.bg_config)
-                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
-                    .inner_margin(Margin::symmetric(18.0, 6.0)),
+                    .fill(cur_pal.bg_app)
+                    .inner_margin(Margin {
+                        left: 14.0,
+                        right: 14.0,
+                        top: 0.0,
+                        bottom: 0.0,
+                    }),
             )
             .show(ctx, |ui| ui::draw_tab_bar(self, ui, sel_count));
 
-        // 3) Sticky Bottom Status Bar (4 key metrics always visible)
-        egui::TopBottomPanel::bottom("status_bar")
-            .frame(
-                Frame::none()
-                    .fill(cur_pal.bg_panel)
-                    .stroke(Stroke::new(1.0_f32, cur_pal.border))
-                    .inner_margin(Margin::symmetric(18.0, 8.0)),
-            )
-            .show(ctx, |ui| ui::draw_bottom_status_bar(self, ui, &metrics));
-
-        // 4) Spacious Full-Width Active Tab Workspace
+        // 4) Spacious Outer-Canvas Workspace
         egui::CentralPanel::default()
             .frame(
                 Frame::none()
                     .fill(cur_pal.bg_app)
-                    .inner_margin(Margin::symmetric(18.0, 14.0)),
+                    .inner_margin(Margin::symmetric(14.0, 12.0)),
             )
             .show(ctx, |ui| match self.active_tab {
                 AppTab::Setup => ui::setup::draw(self, ui, &metrics),
@@ -1547,7 +1585,7 @@ fn draw_mod_tier_grid(
     temp_mods: &mut BTreeMap<String, u32>,
 ) {
     let tp = pal();
-    ui.label(rt_bold(heading, 12.0, tp.accent));
+    ui.label(rt_bold(heading, 11.5, tp.text_main));
     ui.add_space(4.0);
     let mods: Vec<_> = MODIFIERS.iter().filter(|m| m.tier == tier).collect();
     egui::Grid::new(("mod_grid", tier))
@@ -1558,20 +1596,20 @@ fn draw_mod_tier_grid(
             for (i, md) in mods.iter().enumerate() {
                 let cur = temp_mods.get(md.name).copied().unwrap_or(0);
                 Frame::none()
-                    .fill(if cur > 0 { tp.accent_soft } else { tp.bg_input })
+                    .fill(if cur > 0 { tp.bg_warn } else { tp.bg_input })
                     .stroke(Stroke::new(
                         1.0_f32,
-                        if cur > 0 { tp.accent.linear_multiply(0.65) } else { tp.border },
+                        if cur > 0 { tp.accent_warn } else { tp.border_inner },
                     ))
-                    .rounding(Rounding::same(6.0))
+                    .rounding(Rounding::same(tp.rounding))
                     .inner_margin(Margin::symmetric(9.0, 6.0))
                     .show(ui, |ui| {
                         ui.set_width(272.0);
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.label(rt_bold(md.name, 11.5, TEXT_MAIN));
-                                ui.label(RichText::new(md.eff).size(10.0).color(TEXT_MUTED));
+                                ui.label(rt_bold(md.name, 11.5, tp.text_main));
+                                ui.label(RichText::new(md.eff).size(10.0).color(tp.text_muted));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let total: u32 = temp_mods.values().sum();
@@ -1580,8 +1618,8 @@ fn draw_mod_tier_grid(
                                 }
                                 ui.label(rt_bold(
                                     format!("{}", cur),
-                                    12.5,
-                                    if cur > 0 { ACCENT_CYAN } else { TEXT_DIM },
+                                    12.0,
+                                    if cur > 0 { tp.accent_warn } else { tp.text_dim },
                                 ));
                                 if ui.small_button("-").clicked() && cur > 0 {
                                     if cur == 1 {
@@ -1633,10 +1671,10 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
         let sep = if prefix.ends_with(' ') { "" } else { " " };
         let g_cnt = ui
             .painter()
-            .layout_no_wrap(format!("{}{}", prefix, sep), font_cnt.clone(), tp.accent);
+            .layout_no_wrap(format!("{}{}", prefix, sep), font_cnt.clone(), tp.accent_pos);
         let g_nm = ui
             .painter()
-            .layout_no_wrap(name.clone(), font_nm.clone(), TEXT_MAIN);
+            .layout_no_wrap(name.clone(), font_nm.clone(), tp.text_main);
         let chip_w = g_cnt.size().x + g_nm.size().x + pad_x * 2.0;
         let chip_h = g_cnt.size().y.max(g_nm.size().y) + pad_y * 2.0;
 
@@ -1661,12 +1699,12 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
         let p = ui.painter();
         for chip in row {
             let crect = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(chip.w, chip.h));
-            p.rect_filled(crect, Rounding::same(6.0), tp.bg_input);
-            p.rect_stroke(crect, Rounding::same(6.0), Stroke::new(1.0_f32, tp.border_strong));
+            p.rect_filled(crect, Rounding::same(tp.rounding), tp.bg_input);
+            p.rect_stroke(crect, Rounding::same(tp.rounding), Stroke::new(1.0_f32, tp.border_inner));
             let cx = crect.left() + pad_x;
             let cy = crect.top() + pad_y;
-            p.galley(Pos2::new(cx, cy), Arc::clone(&chip.g_cnt), tp.accent);
-            p.galley(Pos2::new(cx + chip.g_cnt.size().x, cy), Arc::clone(&chip.g_nm), TEXT_MAIN);
+            p.galley(Pos2::new(cx, cy), Arc::clone(&chip.g_cnt), tp.accent_pos);
+            p.galley(Pos2::new(cx + chip.g_cnt.size().x, cy), Arc::clone(&chip.g_nm), tp.text_main);
             x += chip.w + gap_x;
         }
         if ri + 1 < rows.len() {
@@ -1675,40 +1713,19 @@ fn draw_wrapped_kv_chips(ui: &mut egui::Ui, entries: &[(String, String)]) {
     }
 }
 
-fn card_frame(bg: Color32, stroke: Color32) -> Frame {
-    let tp = pal();
-    let eff_bg = if bg == BG_CARD {
-        tp.bg_card
-    } else {
-        Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), tp.bg_card.a())
-    };
-    let eff_stroke = if stroke == BORDER {
-        tp.border
-    } else if stroke == BORDER_STRONG {
-        tp.border_strong
-    } else {
-        stroke
-    };
-    Frame::none()
-        .fill(eff_bg)
-        .stroke(Stroke::new(1.0_f32, eff_stroke))
-        .rounding(Rounding::same(10.0))
-        .inner_margin(Margin::same(12.0))
-}
-
 fn kpi_box(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
     let tp = pal();
     Frame::none()
         .fill(tp.bg_input)
-        .stroke(Stroke::new(1.0_f32, tp.border))
-        .rounding(Rounding::same(7.0))
-        .inner_margin(Margin::symmetric(10.0, 7.0))
+        .stroke(Stroke::new(1.0_f32, tp.border_inner))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(10.0, 6.0))
         .show(ui, |ui| {
-            ui.set_min_width(120.0);
+            ui.set_min_width(110.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(label).size(10.5).color(TEXT_DIM));
-                ui.label(rt_bold(value, 16.0, color));
+                ui.label(RichText::new(label).size(10.0).color(tp.text_muted));
+                ui.label(rt_bold(value, 15.5, color));
             });
         });
 }
@@ -1720,9 +1737,10 @@ fn stat_drag(
     range: std::ops::RangeInclusive<i32>,
     w: f32,
 ) {
+    let tp = pal();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        ui.label(RichText::new(label).size(10.5).color(TEXT_DIM));
+        ui.label(RichText::new(label).size(10.5).color(tp.text_muted));
         ui.add_sized([w, 24.0], DragValue::new(val).range(range));
     });
 }
@@ -1731,24 +1749,20 @@ fn view_tab(ui: &mut egui::Ui, cur: &mut ViewMode, target: ViewMode, label: Stri
     let tp = pal();
     let active = *cur == target;
     let btn = egui::Button::new(if active {
-        rt_bold(label, 11.5, tp.accent)
+        rt_bold(label, 11.0, tp.header_text)
     } else {
-        RichText::new(label).size(11.5).color(TEXT_MUTED)
+        RichText::new(label).size(11.0).color(tp.text_main)
     })
-    .fill(if active { tp.accent_soft } else { tp.bg_input })
+    .fill(if active { tp.header_bg } else { tp.bg_input })
     .stroke(Stroke::new(
         1.0_f32,
-        if active { tp.accent.linear_multiply(0.55) } else { tp.border },
+        if active { tp.border_outer } else { tp.border_inner },
     ))
-    .rounding(Rounding::same(6.0))
-    .min_size(Vec2::new(0.0, 28.0));
+    .rounding(Rounding::same(tp.rounding))
+    .min_size(Vec2::new(0.0, 26.0));
     if ui.add(btn).clicked() {
         *cur = target;
     }
-}
-
-fn col_hdr(ui: &mut egui::Ui, w: f32, text: &str) {
-    ui.add_sized([w, 16.0], egui::Label::new(rt_bold(text, 10.5, TEXT_MUTED)));
 }
 
 fn install_vietnamese_fonts(ctx: &egui::Context) {
@@ -1800,26 +1814,48 @@ fn install_vietnamese_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn apply_dark_theme(ctx: &egui::Context, tp: &ThemePalette) {
+fn apply_theme(ctx: &egui::Context, tp: &ThemePalette) {
     let mut style = (*ctx.style()).clone();
-    style.spacing.button_padding = Vec2::new(10.0, 5.0);
+    style.spacing.button_padding = Vec2::new(9.0, 4.0);
     style.spacing.item_spacing = Vec2::new(8.0, 6.0);
-    let mut v = egui::Visuals::dark();
+    let r = Rounding::same(tp.rounding);
+    let mut v = if tp.is_light_cards {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
     v.panel_fill = tp.bg_app;
     v.window_fill = tp.bg_panel_solid;
-    v.window_stroke = Stroke::new(1.0_f32, tp.border_strong);
-    v.window_rounding = Rounding::same(10.0);
-    v.override_text_color = Some(TEXT_MAIN);
+    v.extreme_bg_color = tp.bg_input;
+    v.faint_bg_color = tp.bg_row_alt;
+    v.window_stroke = Stroke::new(1.5_f32, tp.border_outer);
+    v.window_rounding = r;
+    v.menu_rounding = r;
+    v.override_text_color = Some(tp.text_main);
     v.widgets.noninteractive.bg_fill = tp.bg_card;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, tp.border);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, tp.divider);
+    v.widgets.noninteractive.rounding = r;
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, tp.text_main);
     v.widgets.inactive.bg_fill = tp.bg_input;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, tp.border);
-    v.widgets.inactive.rounding = Rounding::same(6.0);
+    v.widgets.inactive.weak_bg_fill = tp.bg_input;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, tp.border_inner);
+    v.widgets.inactive.rounding = r;
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, tp.text_main);
     v.widgets.hovered.bg_fill = tp.accent_soft;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, tp.accent);
+    v.widgets.hovered.weak_bg_fill = tp.accent_soft;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, tp.border_outer);
+    v.widgets.hovered.rounding = r;
+    v.widgets.hovered.fg_stroke = Stroke::new(1.2_f32, tp.text_main);
     v.widgets.active.bg_fill = tp.accent_soft;
-    v.selection.bg_fill = tp.accent_soft;
-    v.selection.stroke = Stroke::new(1.0_f32, tp.accent);
+    v.widgets.active.weak_bg_fill = tp.accent_soft;
+    v.widgets.active.bg_stroke = Stroke::new(1.2_f32, tp.accent_pos);
+    v.widgets.active.rounding = r;
+    v.widgets.active.fg_stroke = Stroke::new(1.5_f32, tp.text_main);
+    v.widgets.open.bg_fill = tp.bg_input;
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, tp.border_outer);
+    v.widgets.open.rounding = r;
+    v.selection.bg_fill = tp.bg_pos;
+    v.selection.stroke = Stroke::new(1.0_f32, tp.accent_pos);
     style.visuals = v;
     ctx.set_style(style);
 }

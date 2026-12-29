@@ -1,3 +1,4 @@
+use crate::theme::wiki_divider;
 use crate::*;
 
 struct SnapshotStats {
@@ -14,7 +15,7 @@ struct SnapshotStats {
     ether_left: i32,
     regen: f64,
     heavy_count: usize,
-    mantras: BTreeMap<String, (String, String, i32)>, // id -> (name, gem, final_cost)
+    mantras: BTreeMap<String, (String, String, i32)>,
 }
 
 impl SnapshotStats {
@@ -73,7 +74,6 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
     let tp = pal();
     let mut open = true;
 
-    // 0 = Current build, 1.. = presets[idx - 1]
     let total_choices = 1 + app.presets.len();
     if app.compare_a_idx >= total_choices {
         app.compare_a_idx = 0;
@@ -102,11 +102,10 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
         .open(&mut open)
         .show(ctx, |ui| {
             ui.set_width(732.0);
-            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.spacing_mut().item_spacing.y = 8.0;
 
-            // Selectors A vs B
             ui.horizontal(|ui| {
-                ui.label(rt_bold("Build A:", 11.5, tp.accent));
+                ui.label(rt_bold("Build A:", 11.5, tp.accent_pos));
                 ComboBox::from_id_salt("compare_select_a")
                     .width(260.0)
                     .selected_text(choice_label(app.compare_a_idx, &app.presets, &app.state.build_name))
@@ -117,7 +116,7 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                         }
                     });
                 ui.add_space(16.0);
-                ui.label(rt_bold("Build B:", 11.5, ACCENT_AMBER));
+                ui.label(rt_bold("Build B:", 11.5, tp.accent_warn));
                 ComboBox::from_id_salt("compare_select_b")
                     .width(260.0)
                     .selected_text(choice_label(app.compare_b_idx, &app.presets, &app.state.build_name))
@@ -133,7 +132,7 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 ui.label(
                     RichText::new("Chưa có Preset nào được lưu. Hãy lưu ít nhất 1 Preset để so sánh với build hiện tại!")
                         .size(11.5)
-                        .color(ACCENT_AMBER),
+                        .color(tp.accent_warn),
                 );
             }
 
@@ -158,9 +157,7 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 &app.mantras,
             );
 
-            ui.separator();
-
-            // Header columns
+            wiki_divider(ui, &tp);
             cmp_header(ui, &snap_a.label, &snap_b.label);
 
             ScrollArea::vertical().id_salt("cmp_scroll").max_height(420.0).show(ui, |ui| {
@@ -171,7 +168,7 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 cmp_row_f(ui, "vs Physical", snap_a.phys_pct, snap_b.phys_pct, "%", true, 1);
                 cmp_row_f(ui, "vs Attunement", snap_a.elem_pct, snap_b.elem_pct, "%", true, 1);
                 ui.add_space(4.0);
-                ui.separator();
+                wiki_divider(ui, &tp);
                 ui.add_space(4.0);
                 cmp_row_f(ui, "Max Ether", snap_a.max_ether as f64, snap_b.max_ether as f64, " E", true, 0);
                 cmp_row_f(ui, "Max Tempo", snap_a.max_tempo as f64, snap_b.max_tempo as f64, "", true, 0);
@@ -180,7 +177,6 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 cmp_row_f(ui, "Hồi ước tính", snap_a.regen, snap_b.regen, " E/s", true, 1);
                 cmp_row_f(ui, "Chiêu nặng", snap_a.heavy_count as f64, snap_b.heavy_count as f64, "", false, 0);
 
-                // Mantra & Gem Diff
                 let mut only_a = Vec::new();
                 let mut only_b = Vec::new();
                 let mut changed = Vec::new();
@@ -202,20 +198,20 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
 
                 if !only_a.is_empty() || !only_b.is_empty() || !changed.is_empty() {
                     ui.add_space(10.0);
-                    ui.separator();
-                    ui.label(rt_bold("KHÁC BIỆT MANTRA & DEEP GEM", 10.0, TEXT_DIM));
+                    wiki_divider(ui, &tp);
+                    ui.label(rt_bold("KHÁC BIỆT MANTRA & DEEP GEM", 10.0, tp.text_dim));
                     for line in only_a {
-                        ui.label(RichText::new(format!("− Chỉ có ở A: {}", line)).size(11.0).color(ACCENT_ROSE));
+                        ui.label(RichText::new(format!("− Chỉ có ở A: {}", line)).size(11.0).color(tp.accent_neg));
                     }
                     for line in only_b {
-                        ui.label(RichText::new(format!("+ Chỉ có ở B: {}", line)).size(11.0).color(ACCENT_GREEN));
+                        ui.label(RichText::new(format!("+ Chỉ có ở B: {}", line)).size(11.0).color(tp.accent_pos));
                     }
                     for line in changed {
-                        ui.label(RichText::new(format!("~ Đổi: {}", line)).size(11.0).color(ACCENT_AMBER));
+                        ui.label(RichText::new(format!("~ Đổi: {}", line)).size(11.0).color(tp.accent_warn));
                     }
                 } else {
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Hai build có cùng danh sách Mantra, Gem và Ether cost.").size(11.0).color(TEXT_DIM));
+                    ui.label(RichText::new("Hai build có cùng danh sách Mantra, Gem và Ether cost.").size(11.0).color(tp.text_dim));
                 }
             });
         });
@@ -230,12 +226,19 @@ pub fn draw_modal(app: &mut BalancerApp, ctx: &egui::Context) {
 
 fn cmp_header(ui: &mut egui::Ui, label_a: &str, label_b: &str) {
     let tp = pal();
-    ui.horizontal(|ui| {
-        ui.add_sized([180.0, 18.0], egui::Label::new(rt_bold("CHỈ SỐ", 10.5, TEXT_DIM)));
-        ui.add_sized([170.0, 18.0], egui::Label::new(rt_bold(label_a, 11.0, tp.accent)).truncate());
-        ui.add_sized([170.0, 18.0], egui::Label::new(rt_bold(label_b, 11.0, ACCENT_AMBER)).truncate());
-        ui.add_sized([150.0, 18.0], egui::Label::new(rt_bold("CHÊNH (B − A)", 10.5, TEXT_DIM)));
-    });
+    Frame::none()
+        .fill(tp.header_bg)
+        .stroke(Stroke::new(1.0_f32, tp.border_outer))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(10.0, 5.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold("CHỈ SỐ", 10.0, tp.header_text_muted)));
+                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(label_a, 10.5, tp.header_text)).truncate());
+                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(label_b, 10.5, tp.header_text)).truncate());
+                ui.add_sized([150.0, 16.0], egui::Label::new(rt_bold("CHÊNH (B − A)", 10.0, tp.header_text_muted)));
+            });
+        });
 }
 
 fn cmp_row_f(
@@ -252,11 +255,11 @@ fn cmp_row_f(
     let is_zero = diff.abs() < 0.05;
     let good = if higher_is_better { diff > 0.0 } else { diff < 0.0 };
     let diff_col = if is_zero {
-        TEXT_DIM
+        tp.text_dim
     } else if good {
-        ACCENT_GREEN
+        tp.accent_pos
     } else {
-        ACCENT_ROSE
+        tp.accent_neg
     };
     let fmt = |v: f64| {
         if decimals == 0 || (v - v.round()).abs() < 0.05 {
@@ -275,14 +278,15 @@ fn cmp_row_f(
 
     Frame::none()
         .fill(tp.bg_input)
-        .rounding(Rounding::same(5.0))
+        .rounding(Rounding::same(tp.rounding))
         .inner_margin(Margin::symmetric(10.0, 5.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.add_sized([170.0, 16.0], egui::Label::new(RichText::new(label).size(11.5).color(TEXT_MUTED)));
-                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(fmt(a), 11.5, TEXT_MAIN)));
-                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(fmt(b), 11.5, TEXT_MAIN)));
+                ui.add_sized([170.0, 16.0], egui::Label::new(RichText::new(label).size(11.5).color(tp.text_muted)));
+                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(fmt(a), 11.5, tp.text_main)));
+                ui.add_sized([170.0, 16.0], egui::Label::new(rt_bold(fmt(b), 11.5, tp.text_main)));
                 ui.add_sized([150.0, 16.0], egui::Label::new(rt_bold(diff_txt, 11.5, diff_col)));
             });
         });
+    wiki_divider(ui, &tp);
 }
