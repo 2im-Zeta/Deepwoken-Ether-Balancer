@@ -1,4 +1,4 @@
-use super::{canonical_stat_key, is_non_power_talent, normalize_talent_key, TalentDef};
+use super::{canonical_stat_key, is_non_power_talent_entry, normalize_talent_key, TalentDef};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
@@ -7,6 +7,7 @@ pub struct TalentEntry {
     pub norm_key: String,
     pub rarity: String,
     pub category: String,
+    pub desc: String,
     pub req_summary: String,
     pub reason: String,
     pub acquired_manually: bool,
@@ -29,25 +30,174 @@ pub struct ShrineComparison {
     pub power_warning: Option<String>,
 }
 
-/// Parses multi-line OCR/manual talent text into clean candidate lines.
-pub fn parse_talent_lines(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in raw.lines() {
-        let mut s = line.trim();
-        for prefix in ["- [ ]", "- [x]", "- [X]", "[ ]", "[x]", "[X]", "•", "·", "-", "*"] {
+fn is_rarity_or_meta_tag(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "common"
+            | "rare"
+            | "advanced"
+            | "legendary"
+            | "uncommon"
+            | "mythic"
+            | "quest"
+            | "oath"
+            | "origin"
+            | "echo"
+            | "boon"
+            | "flaw"
+            | "resonance"
+            | "innate"
+            | "talent"
+            | "card"
+            | "pre-shrine"
+            | "post-shrine"
+            | "pre shrine"
+            | "post shrine"
+    )
+}
+
+fn strip_wrapping_str_pair<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let inner = s.strip_prefix(open)?.strip_suffix(close)?;
+    if !inner.is_empty() && !inner.contains(open) && !inner.contains(close) {
+        Some(inner)
+    } else {
+        None
+    }
+}
+
+fn strip_leading_bracket_tag(s: &str) -> Option<&str> {
+    for (open, close) in [('[', ']'), ('(', ')'), ('{', '}')] {
+        if let Some(rest) = s.strip_prefix(open) {
+            if let Some((tag, after)) = rest.split_once(close) {
+                if is_rarity_or_meta_tag(tag) {
+                    return Some(after.trim());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn strip_trailing_bracket_tag(s: &str) -> Option<&str> {
+    for (open, close) in [('[', ']'), ('(', ')'), ('{', '}')] {
+        if let Some(before_close) = s.strip_suffix(close) {
+            if let Some((before, tag)) = before_close.rsplit_once(open) {
+                if is_rarity_or_meta_tag(tag) {
+                    return Some(before.trim());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn strip_trailing_separator_tag(s: &str) -> Option<&str> {
+    for sep in [" - ", " – ", " — ", ":"] {
+        if let Some((before, tag)) = s.rsplit_once(sep) {
+            if is_rarity_or_meta_tag(tag) {
+                return Some(before.trim());
+            }
+        }
+    }
+    None
+}
+
+fn clean_talent_segment(raw: &str) -> Option<String> {
+    let mut s = raw.trim();
+    for _ in 0..8 {
+        let prev = s;
+        s = s.trim().trim_end_matches([',', ';']).trim();
+
+        for (open, close) in [
+            ("**", "**"),
+            ("*", "*"),
+            ("__", "__"),
+            ("`", "`"),
+            ("\"", "\""),
+            ("[", "]"),
+            ("(", ")"),
+            ("{", "}"),
+        ] {
+            if let Some(inner) = strip_wrapping_str_pair(s, open, close) {
+                s = inner.trim();
+            }
+        }
+
+        for prefix in [
+            "- [ ]", "- [x]", "- [X]", "[ ]", "[x]", "[X]", "•", "·", "▪", "▸", "►", "-", "–",
+            "—", "*", ">", "+",
+        ] {
+            if prefix == "*" && s.starts_with("**") {
+                continue;
+            }
             if let Some(rest) = s.strip_prefix(prefix) {
                 s = rest.trim();
             }
         }
-        // Strip leading numbering like "1. " or "12) "
-        let trimmed = s.trim_start_matches(|c: char| c.is_ascii_digit());
-        if trimmed.len() < s.len() {
-            if let Some(rest) = trimmed.strip_prefix('.').or_else(|| trimmed.strip_prefix(')')) {
-                s = rest.trim();
+
+        // Strip leading numbering like "1. ", "12) ", or "3: "
+        let after_digits = s.trim_start_matches(|c: char| c.is_ascii_digit());
+        if after_digits.len() < s.len() {
+            if let Some(rest) = after_digits
+                .strip_prefix('.')
+                .or_else(|| after_digits.strip_prefix(')'))
+                .or_else(|| after_digits.strip_prefix(':'))
+            {
+                if after_digits.starts_with('.')
+                    || after_digits.starts_with(')')
+                    || rest.starts_with(char::is_whitespace)
+                    || rest.is_empty()
+                {
+                    s = rest.trim();
+                }
             }
         }
-        if s.len() >= 2 && s.chars().any(|c| c.is_ascii_alphabetic()) {
-            out.push(s.to_string());
+
+        if let Some(rest) = strip_leading_bracket_tag(s) {
+            s = rest;
+        }
+        if let Some(rest) = strip_trailing_bracket_tag(s) {
+            s = rest;
+        }
+        if let Some(rest) = strip_trailing_separator_tag(s) {
+            s = rest;
+        }
+
+        if s == prev {
+            break;
+        }
+    }
+
+    // Trim stray unmatched OCR brackets at the edges while keeping balanced text intact.
+    loop {
+        let prev = s;
+        s = s.trim().trim_matches(['[', ']', '{', '}']).trim();
+        if s.starts_with('(') && !s.contains(')') {
+            s = s.trim_start_matches('(').trim();
+        }
+        if s.ends_with(')') && !s.contains('(') {
+            s = s.trim_end_matches(')').trim();
+        }
+        if s == prev {
+            break;
+        }
+    }
+
+    if s.len() >= 2 && s.chars().any(|c| c.is_ascii_alphabetic()) && !is_rarity_or_meta_tag(s) {
+        Some(s.to_string())
+    } else {
+        None
+    }
+}
+
+/// Parses multi-line OCR/manual talent text into clean candidate lines.
+pub fn parse_talent_lines(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        for seg in line.split(['|', '¦', '│']) {
+            if let Some(clean) = clean_talent_segment(seg) {
+                out.push(clean);
+            }
         }
     }
     out
@@ -93,33 +243,138 @@ pub fn fuzzy_match_talent(
     best.filter(|(_, s)| *s >= threshold)
 }
 
+/// Merges incoming OCR/pasted talents into `existing` without adding normalized or fuzzy-matched duplicates.
+/// Returns `(merged_list, added_count)`.
+pub fn dedupe_scanned_talents(
+    existing: &[String],
+    incoming: &[String],
+    db: &[TalentDef],
+    target_talents: &[String],
+    threshold: f64,
+) -> (Vec<String>, usize) {
+    let mut merged: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+
+    for raw in existing {
+        let trimmed = raw.trim();
+        let raw_nk = normalize_talent_key(trimmed);
+        if trimmed.is_empty() || raw_nk.is_empty() {
+            continue;
+        }
+        let canon_nk = fuzzy_match_talent(trimmed, db, target_talents, threshold)
+            .map(|(canon, _)| normalize_talent_key(&canon))
+            .filter(|k| !k.is_empty());
+
+        let is_dup = seen.contains(&raw_nk)
+            || canon_nk.as_ref().is_some_and(|ck| seen.contains(ck));
+        if is_dup {
+            continue;
+        }
+        seen.insert(raw_nk);
+        if let Some(ck) = canon_nk {
+            seen.insert(ck);
+        }
+        merged.push(trimmed.to_string());
+    }
+
+    let mut added = 0usize;
+    for raw in incoming {
+        let trimmed = raw.trim();
+        let raw_nk = normalize_talent_key(trimmed);
+        if trimmed.is_empty() || raw_nk.is_empty() {
+            continue;
+        }
+        let matched = fuzzy_match_talent(trimmed, db, target_talents, threshold);
+        let canon_nk = matched
+            .as_ref()
+            .map(|(canon, _)| normalize_talent_key(canon))
+            .filter(|k| !k.is_empty());
+
+        let is_dup = seen.contains(&raw_nk)
+            || canon_nk.as_ref().is_some_and(|ck| seen.contains(ck));
+        if is_dup {
+            continue;
+        }
+        seen.insert(raw_nk);
+        let display = match matched {
+            Some((canon, _)) => {
+                let ck = normalize_talent_key(&canon);
+                if !ck.is_empty() {
+                    seen.insert(ck);
+                }
+                canon
+            }
+            None => trimmed.to_string(),
+        };
+        merged.push(display);
+        added += 1;
+    }
+
+    (merged, added)
+}
+
+fn short_stat_label(raw: &str) -> String {
+    let ck = canonical_stat_key(raw);
+    match ck.as_str() {
+        "strength" => "STR".to_string(),
+        "fortitude" => "FTD".to_string(),
+        "agility" => "AGI".to_string(),
+        "intelligence" => "INT".to_string(),
+        "willpower" => "WLP".to_string(),
+        "charisma" => "CHA".to_string(),
+        "light" => "LHT".to_string(),
+        "medium" => "MED".to_string(),
+        "heavy" => "HVY".to_string(),
+        "flamecharm" => "FLM".to_string(),
+        "frostdraw" => "FRO".to_string(),
+        "thundercall" => "THD".to_string(),
+        "galebreathe" => "GAL".to_string(),
+        "shadowcast" => "SHD".to_string(),
+        "ironsing" => "IRN".to_string(),
+        "bloodrend" => "BLD".to_string(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+/// Returns `(SHORT_LABEL, pre_value, post_value)` for stats where `post < pre`, sorted by biggest drop first.
+pub fn stat_drop_summary(
+    pre_stats: &BTreeMap<String, i32>,
+    post_stats: &BTreeMap<String, i32>,
+) -> Vec<(String, i32, i32)> {
+    let mut pre_norm: BTreeMap<String, i32> = BTreeMap::new();
+    for (k, &v) in pre_stats {
+        pre_norm
+            .entry(canonical_stat_key(k))
+            .and_modify(|cur| *cur = (*cur).max(v))
+            .or_insert(v);
+    }
+
+    let mut post_norm: BTreeMap<String, i32> = BTreeMap::new();
+    for (k, &v) in post_stats {
+        post_norm
+            .entry(canonical_stat_key(k))
+            .and_modify(|cur| *cur = (*cur).max(v))
+            .or_insert(v);
+    }
+
+    let mut drops = Vec::new();
+    for (ck, &pre_v) in &pre_norm {
+        let post_v = post_norm.get(ck).copied().unwrap_or(0);
+        if post_v < pre_v {
+            drops.push((short_stat_label(ck), pre_v, post_v));
+        }
+    }
+    drops.sort_by(|a, b| (b.1 - b.2).cmp(&(a.1 - a.2)).then_with(|| a.0.cmp(&b.0)));
+    drops
+}
+
 fn format_reqs(reqs: &BTreeMap<String, i32>) -> String {
     if reqs.is_empty() {
         return String::new();
     }
     let mut parts: Vec<String> = Vec::new();
     for (k, &v) in reqs {
-        let ck = canonical_stat_key(k);
-        let short = match ck.as_str() {
-            "strength" => "STR",
-            "fortitude" => "FTD",
-            "agility" => "AGI",
-            "intelligence" => "INT",
-            "willpower" => "WLP",
-            "charisma" => "CHA",
-            "light" => "LHT",
-            "medium" => "MED",
-            "heavy" => "HVY",
-            "flamecharm" => "FLM",
-            "frostdraw" => "FRO",
-            "thundercall" => "THD",
-            "galebreathe" => "GAL",
-            "shadowcast" => "SHD",
-            "ironsing" => "IRN",
-            "bloodrend" => "BLD",
-            other => other,
-        };
-        parts.push(format!("{} {}", v, short));
+        parts.push(format!("{} {}", v, short_stat_label(k)));
     }
     parts.join(", ")
 }
@@ -231,10 +486,11 @@ pub fn compare_talents(
         }
         let def = db_map.get(&nk).copied();
         let cat = def.map(|d| d.category.as_str()).unwrap_or("");
-        if filter_non_power && is_non_power_talent(tname, cat) {
+        let rarity = def.map(|d| d.rarity.clone()).unwrap_or_default();
+        if filter_non_power && is_non_power_talent_entry(tname, cat, &rarity) {
             continue;
         }
-        let rarity = def.map(|d| d.rarity.clone()).unwrap_or_default();
+        let desc = def.map(|d| d.desc.clone()).unwrap_or_default();
         let req_summary = def.map(|d| format_reqs(&d.reqs)).unwrap_or_default();
         let pre_reason = pre_shrine_reason(def, has_pre_shrine, pre_stats, post_stats);
 
@@ -247,6 +503,7 @@ pub fn compare_talents(
                 norm_key: nk,
                 rarity,
                 category: cat.to_string(),
+                desc,
                 req_summary,
                 reason: pre_reason.unwrap_or_default(),
                 acquired_manually: manual_hit,
@@ -260,6 +517,7 @@ pub fn compare_talents(
                 norm_key: nk,
                 rarity,
                 category: cat.to_string(),
+                desc,
                 req_summary,
                 reason,
                 acquired_manually: false,
@@ -273,6 +531,7 @@ pub fn compare_talents(
                 norm_key: nk,
                 rarity,
                 category: cat.to_string(),
+                desc,
                 req_summary,
                 reason: "Có thể roll sau Shrine of Order".to_string(),
                 acquired_manually: false,
@@ -291,14 +550,16 @@ pub fn compare_talents(
         }
         let def = db_map.get(nk).copied();
         let cat = def.map(|d| d.category.as_str()).unwrap_or("");
-        if filter_non_power && is_non_power_talent(canon_name, cat) {
+        let rarity = def.map(|d| d.rarity.clone()).unwrap_or_default();
+        if filter_non_power && is_non_power_talent_entry(canon_name, cat, &rarity) {
             continue;
         }
         extra_off_build.push(TalentEntry {
             name: canon_name.clone(),
             norm_key: nk.clone(),
-            rarity: def.map(|d| d.rarity.clone()).unwrap_or_default(),
+            rarity,
             category: cat.to_string(),
+            desc: def.map(|d| d.desc.clone()).unwrap_or_default(),
             req_summary: def.map(|d| format_reqs(&d.reqs)).unwrap_or_default(),
             reason: "Lấy dư — cân nhắc Shrine of Chance / Blasphemy".to_string(),
             acquired_manually: false,
@@ -412,6 +673,47 @@ pub fn format_checklist(
     out
 }
 
+/// Formats only missing Pre-Shrine and Post-Shrine talents for pasting into Discord.
+pub fn format_missing_only(cmp: &ShrineComparison, build_name: &str) -> String {
+    let title = if build_name.trim().is_empty() {
+        "Deepwoken Build"
+    } else {
+        build_name.trim()
+    };
+    let mut out = format!(
+        "=== Talent còn thiếu: {} ({}/{}) ===\nTrạng thái: {}\n",
+        title, cmp.obtained_count, cmp.target_count, cmp.status_banner
+    );
+    if cmp.target_count == 0 {
+        return out;
+    }
+    if cmp.pre_shrine_missing.is_empty() && cmp.post_shrine_obtainable.is_empty() {
+        out.push_str("\nĐã đủ toàn bộ talent của build!\n");
+        return out;
+    }
+    if !cmp.pre_shrine_missing.is_empty() {
+        out.push_str("\nPre-Shrine Missing:\n");
+        for e in &cmp.pre_shrine_missing {
+            if e.req_summary.is_empty() {
+                out.push_str(&format!("[ ] {}\n", e.name));
+            } else {
+                out.push_str(&format!("[ ] {} ({})\n", e.name, e.req_summary));
+            }
+        }
+    }
+    if !cmp.post_shrine_obtainable.is_empty() {
+        out.push_str("\nPost-Shrine Obtainable:\n");
+        for e in &cmp.post_shrine_obtainable {
+            if e.req_summary.is_empty() {
+                out.push_str(&format!("[ ] {}\n", e.name));
+            } else {
+                out.push_str(&format!("[ ] {} ({})\n", e.name, e.req_summary));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +726,7 @@ mod tests {
                 category: "Agility".into(),
                 reqs: [("agility".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: true,
+                desc: "Sample mobility talent.".into(),
             },
             TalentDef {
                 name: "Reinforced Armor".into(),
@@ -431,6 +734,7 @@ mod tests {
                 category: "Bastion".into(),
                 reqs: [("fortitude".into(), 90), ("willpower".into(), 30)].into_iter().collect(),
                 is_pre_shrine_hint: true,
+                desc: "Sample pre-shrine defense talent.".into(),
             },
             TalentDef {
                 name: "Exoskeleton".into(),
@@ -438,6 +742,7 @@ mod tests {
                 category: "Bastion".into(),
                 reqs: [("fortitude".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: false,
+                desc: "Sample bastion talent.".into(),
             },
         ];
         let pre: BTreeMap<String, i32> = [
@@ -537,5 +842,207 @@ mod tests {
 
         let m3 = fuzzy_match_talent("Gh0st", &db, &targets, 0.75).unwrap();
         assert_eq!(m3.0, "Ghost");
+    }
+
+    #[test]
+    fn compare_talents_propagates_desc_to_entries() {
+        let (db, pre, post, targets) = sample_db_and_stats();
+        let scanned = vec!["Ghost".into()];
+        let manual = BTreeSet::new();
+
+        let cmp = compare_talents(&targets, &scanned, &manual, &db, true, &pre, &post, 6, 8, true, 0.78);
+        assert_eq!(cmp.matched[0].desc, "Sample mobility talent.");
+        assert_eq!(cmp.pre_shrine_missing[0].desc, "Sample pre-shrine defense talent.");
+        assert_eq!(cmp.post_shrine_obtainable[0].desc, "Sample bastion talent.");
+    }
+
+    #[test]
+    fn stat_drop_summary_normalizes_and_sorts_largest_drop_first() {
+        let pre: BTreeMap<String, i32> = [
+            ("fortitude".into(), 90),
+            ("AGI".into(), 45),
+            ("willpower".into(), 30),
+            ("strength".into(), 20),
+            ("Light Wep.".into(), 40),
+        ]
+        .into_iter()
+        .collect();
+        let post: BTreeMap<String, i32> = [
+            ("ftd".into(), 65),
+            ("agility".into(), 25),
+            ("willpower".into(), 30),
+            ("strength".into(), 35),
+        ]
+        .into_iter()
+        .collect();
+
+        let drops = stat_drop_summary(&pre, &post);
+        assert_eq!(
+            drops,
+            vec![
+                ("LHT".to_string(), 40, 0),
+                ("FTD".to_string(), 90, 65),
+                ("AGI".to_string(), 45, 25),
+            ]
+        );
+    }
+
+    #[test]
+    fn dedupe_scanned_talents_handles_overlapping_ocr_and_fuzzy_matches() {
+        let (db, _, _, targets) = sample_db_and_stats();
+        let existing = vec![
+            "Ghost".to_string(),
+            "Reinforcd Armr".to_string(),
+            "Custom One".to_string(),
+        ];
+        let incoming = vec![
+            "Gh0st".to_string(),
+            "ghost!".to_string(),
+            "Reinforced Armor".to_string(),
+            "custom one".to_string(),
+            "Exoskelton".to_string(),
+            "Exoskeleton".to_string(),
+            "New Offbuild".to_string(),
+            "new offbuild!".to_string(),
+        ];
+
+        let (merged, added) = dedupe_scanned_talents(&existing, &incoming, &db, &targets, 0.78);
+        assert_eq!(added, 2);
+        assert_eq!(
+            merged,
+            vec![
+                "Ghost".to_string(),
+                "Reinforcd Armr".to_string(),
+                "Custom One".to_string(),
+                "Exoskeleton".to_string(),
+                "New Offbuild".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn format_missing_only_excludes_matched_and_extra_and_handles_complete() {
+        let (db, pre, post, targets) = sample_db_and_stats();
+        let scanned = vec!["Ghost".into(), "Carnivore".into()];
+        let manual = BTreeSet::new();
+
+        let cmp = compare_talents(&targets, &scanned, &manual, &db, true, &pre, &post, 7, 8, true, 0.78);
+        let text = format_missing_only(&cmp, "Frost Heavy");
+        assert!(text.contains("Frost Heavy (1/3)"));
+        assert!(text.contains("Pre-Shrine Missing:"));
+        assert!(text.contains("[ ] Reinforced Armor (90 FTD, 30 WLP)"));
+        assert!(text.contains("Post-Shrine Obtainable:"));
+        assert!(text.contains("[ ] Exoskeleton (40 FTD)"));
+        assert!(!text.contains("Ghost"));
+        assert!(!text.contains("Carnivore"));
+
+        let complete_scan = vec!["Ghost".into(), "Reinforced Armor".into(), "Exoskeleton".into()];
+        let done_cmp = compare_talents(&targets, &complete_scan, &manual, &db, true, &pre, &post, 10, 8, true, 0.78);
+        let done_text = format_missing_only(&done_cmp, "");
+        assert!(done_text.contains("Deepwoken Build (3/3)"));
+        assert!(done_text.contains("Đã đủ toàn bộ talent của build!"));
+    }
+
+    #[test]
+    fn parse_talent_lines_handles_ocr_artifacts() {
+        let raw = "\
+1. [Rare] **Ghost** [Advanced] | 2. Exoskeleton (Rare)
+* **Ghost**
+- **Ghost**
+* *Exoskeleton*
+- [x] Warrior's Respite - Common
+• [ ] Reinforced Armor | Rare
+| [Common] | {Carnivore} |
+All-knowing — Uncommon
+Iron Will: Common
+[Unclosed Bracket
+Ghost]
+(Common)
+---
+";
+        let parsed = parse_talent_lines(raw);
+        assert_eq!(
+            parsed,
+            vec![
+                "Ghost",
+                "Exoskeleton",
+                "Ghost",
+                "Ghost",
+                "Exoskeleton",
+                "Warrior's Respite",
+                "Reinforced Armor",
+                "Carnivore",
+                "All-knowing",
+                "Iron Will",
+                "Unclosed Bracket",
+                "Ghost",
+            ]
+        );
+    }
+
+    #[test]
+    fn non_power_rarity_filtering_excludes_equipment_oath_outfit_and_keeps_core_rarities() {
+        let db = vec![
+            TalentDef {
+                name: "Ghost".into(),
+                rarity: "Advanced".into(),
+                category: "Agility".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Exoskeleton".into(),
+                rarity: "Rare".into(),
+                category: "Bastion".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Warrior's Respite".into(),
+                rarity: "Common".into(),
+                category: "Survival".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Skillful Recovery".into(),
+                rarity: "Equipment".into(),
+                category: "Gear".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Oath: Arcwarder".into(),
+                rarity: "Oath".into(),
+                category: "Arcwarder".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Ironhide Cloak".into(),
+                rarity: "Outfit".into(),
+                category: "Armor".into(),
+                ..Default::default()
+            },
+        ];
+        let targets = vec![
+            "Ghost".into(),
+            "Exoskeleton".into(),
+            "Warrior's Respite".into(),
+            "Skillful Recovery".into(),
+            "Oath: Arcwarder".into(),
+        ];
+        let scanned = vec!["Ironhide Cloak".into()];
+        let manual = BTreeSet::new();
+        let empty = BTreeMap::new();
+
+        let filtered = compare_talents(&targets, &scanned, &manual, &db, false, &empty, &empty, 10, 8, true, 0.78);
+        let kept: Vec<&str> = filtered
+            .post_shrine_obtainable
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(kept, vec!["Exoskeleton", "Ghost", "Warrior's Respite"]);
+        assert!(filtered.extra_off_build.is_empty());
+
+        let unfiltered = compare_talents(&targets, &scanned, &manual, &db, false, &empty, &empty, 10, 8, false, 0.78);
+        assert_eq!(unfiltered.target_count, 5);
+        assert_eq!(unfiltered.extra_off_build.len(), 1);
+        assert_eq!(unfiltered.extra_off_build[0].name, "Ironhide Cloak");
     }
 }

@@ -1,7 +1,10 @@
 use crate::shrine::{
     self,
-    comparator::{compare_talents, format_checklist, parse_talent_lines, ShrineComparison, TalentEntry},
-    ocr, normalize_talent_key, GEMINI_MODEL_OPTIONS,
+    comparator::{
+        compare_talents, dedupe_scanned_talents, format_checklist, format_missing_only,
+        parse_talent_lines, stat_drop_summary, ShrineComparison, TalentEntry,
+    },
+    normalize_talent_key, ocr, GEMINI_MODEL_OPTIONS,
 };
 use crate::theme::{show_double_border_card, wiki_divider};
 use crate::ui::flat_btn;
@@ -17,6 +20,33 @@ pub enum ShrineFilter {
     Obtained,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RarityFilter {
+    #[default]
+    All,
+    Common,
+    Rare,
+    Advanced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShrineSort {
+    #[default]
+    NameAsc,
+    StatReq,
+    Rarity,
+}
+
+impl ShrineSort {
+    fn label(self) -> &'static str {
+        match self {
+            ShrineSort::NameAsc => "A→Z",
+            ShrineSort::StatReq => "Yêu cầu stat",
+            ShrineSort::Rarity => "Độ hiếm",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ShrineUiState {
     pub pending_images: Vec<(Vec<u8>, String)>,
@@ -26,7 +56,11 @@ pub struct ShrineUiState {
     pub manual_text: String,
     pub show_ai_settings: bool,
     pub filter: ShrineFilter,
+    pub rarity_filter: RarityFilter,
+    pub sort_mode: ShrineSort,
     pub search_query: String,
+    pub show_scanned_manager: bool,
+    pub quick_add_talent: String,
 }
 
 impl ShrineUiState {
@@ -140,7 +174,12 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                     let show_missing = !matches!(app.shrine_ui.filter, ShrineFilter::Obtained);
                     let show_obtained = !matches!(app.shrine_ui.filter, ShrineFilter::ToObtain);
                     let q = app.shrine_ui.search_query.trim().to_ascii_lowercase();
-                    let matches_q = |e: &TalentEntry| -> bool {
+                    let rf = app.shrine_ui.rarity_filter;
+                    let sort_mode = app.shrine_ui.sort_mode;
+                    let matches_filter = |e: &TalentEntry| -> bool {
+                        if !matches_rarity_filter(e, rf) {
+                            return false;
+                        }
                         if q.is_empty() {
                             return true;
                         }
@@ -149,14 +188,18 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                             || e.rarity.to_ascii_lowercase().contains(&q)
                             || e.req_summary.to_ascii_lowercase().contains(&q)
                     };
-                    let pre_filtered: Vec<TalentEntry> =
-                        cmp.pre_shrine_missing.iter().filter(|e| matches_q(e)).cloned().collect();
-                    let post_filtered: Vec<TalentEntry> =
-                        cmp.post_shrine_obtainable.iter().filter(|e| matches_q(e)).cloned().collect();
-                    let matched_filtered: Vec<TalentEntry> =
-                        cmp.matched.iter().filter(|e| matches_q(e)).cloned().collect();
-                    let extra_filtered: Vec<TalentEntry> =
-                        cmp.extra_off_build.iter().filter(|e| matches_q(e)).cloned().collect();
+                    let mut pre_filtered: Vec<TalentEntry> =
+                        cmp.pre_shrine_missing.iter().filter(|e| matches_filter(e)).cloned().collect();
+                    let mut post_filtered: Vec<TalentEntry> =
+                        cmp.post_shrine_obtainable.iter().filter(|e| matches_filter(e)).cloned().collect();
+                    let mut matched_filtered: Vec<TalentEntry> =
+                        cmp.matched.iter().filter(|e| matches_filter(e)).cloned().collect();
+                    let mut extra_filtered: Vec<TalentEntry> =
+                        cmp.extra_off_build.iter().filter(|e| matches_filter(e)).cloned().collect();
+                    sort_entries(&mut pre_filtered, sort_mode);
+                    sort_entries(&mut post_filtered, sort_mode);
+                    sort_entries(&mut matched_filtered, sort_mode);
+                    sort_entries(&mut extra_filtered, sort_mode);
 
                     if two_col {
                         if show_missing && show_obtained {
@@ -316,16 +359,25 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
     }
     if add_manual_text {
         let lines = parse_talent_lines(&app.shrine_ui.manual_text);
-        let added = lines.len();
-        if added > 0 {
-            for l in lines {
-                if !app.state.scanned_talents.iter().any(|x| x.eq_ignore_ascii_case(&l)) {
-                    app.state.scanned_talents.push(l);
-                }
-            }
+        if !lines.is_empty() {
+            let (merged, added) = dedupe_scanned_talents(
+                &app.state.scanned_talents,
+                &lines,
+                db,
+                &app.state.imported_talents,
+                app.shrine_cfg.fuzzy_threshold,
+            );
+            let skipped = lines.len().saturating_sub(added);
             app.shrine_ui.manual_text.clear();
-            checklist_changed = true;
-            toast_msg = Some(format!("Đã thêm {} dòng talent để đối chiếu!", added));
+            if added > 0 || merged.len() != app.state.scanned_talents.len() {
+                app.state.scanned_talents = merged;
+                checklist_changed = true;
+            }
+            toast_msg = Some(if skipped > 0 {
+                format!("Đã thêm {} talent (bỏ qua {} mục trùng).", added, skipped)
+            } else {
+                format!("Đã thêm {} dòng talent để đối chiếu!", added)
+            });
         } else {
             toast_msg = Some("Chưa nhập tên talent nào trong ô text.".to_string());
         }
@@ -431,6 +483,42 @@ fn draw_status_and_timeline_card(
                 Rounding::ZERO,
                 if cmp.ready_for_shrine { tp.accent_pos } else { tp.accent_warn },
             );
+        }
+
+        // Pre-Shrine Stat Drop Strip (shows why Pre-Shrine talents are urgent)
+        if app.state.has_pre_shrine
+            && !app.state.pre_shrine_stats.is_empty()
+            && !app.state.post_shrine_stats.is_empty()
+        {
+            let drops =
+                stat_drop_summary(&app.state.pre_shrine_stats, &app.state.post_shrine_stats);
+            if !drops.is_empty() {
+                wiki_divider(ui, &tp);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    ui.label(rt_bold("Stat giảm sau Shrine:", 10.5, tp.accent_neg));
+                    for (short_lbl, pre_v, post_v) in &drops {
+                        let drop_amt = pre_v - post_v;
+                        Frame::none()
+                            .fill(tp.bg_neg)
+                            .stroke(Stroke::new(1.0_f32, tp.accent_neg.linear_multiply(0.55)))
+                            .rounding(Rounding::same(tp.rounding))
+                            .inner_margin(Margin::symmetric(6.0, 2.0))
+                            .show(ui, |ui| {
+                                ui.label(rt_bold(
+                                    format!("{} {}→{}", short_lbl, pre_v, post_v),
+                                    9.8,
+                                    tp.accent_neg,
+                                ));
+                            })
+                            .response
+                            .on_hover_text(format!(
+                                "{} giảm {} điểm sau Shrine of Order ({} → {}) — ưu tiên lấy talent yêu cầu stat này trước Shrine!",
+                                short_lbl, drop_amt, pre_v, post_v
+                            ));
+                    }
+                });
+            }
         }
 
         wiki_divider(ui, &tp);
@@ -787,6 +875,171 @@ fn draw_ocr_and_input_card(
             wiki_divider(ui, &tp);
             draw_right(app, ui);
         }
+
+        // Collapsible manager to add/remove individual scanned talents
+        wiki_divider(ui, &tp);
+        let scanned_cnt = app.state.scanned_talents.len();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+            let arrow = if app.shrine_ui.show_scanned_manager { "▾" } else { "▸" };
+            let toggle_lbl = format!("{} Quản lý talent đã quét ({})", arrow, scanned_cnt);
+            if ui
+                .add(flat_btn(
+                    rt_bold(toggle_lbl, 10.5, tp.text_main),
+                    if app.shrine_ui.show_scanned_manager { tp.accent_soft } else { tp.bg_input },
+                    if app.shrine_ui.show_scanned_manager { tp.border_outer } else { tp.border_inner },
+                    tp.rounding,
+                ))
+                .on_hover_text("Mở để xem, thêm nhanh 1 talent hoặc xóa lẻ từng mục OCR bị đọc sai")
+                .clicked()
+            {
+                app.shrine_ui.show_scanned_manager = !app.shrine_ui.show_scanned_manager;
+            }
+            if !app.shrine_ui.show_scanned_manager {
+                let hint = if scanned_cnt > 0 {
+                    "Bấm mở để xóa lẻ từng mục OCR sai hoặc thêm nhanh 1 talent."
+                } else {
+                    "Bấm mở để thêm nhanh từng talent vào danh sách đối chiếu."
+                };
+                ui.label(RichText::new(hint).size(9.8).color(tp.text_dim));
+            }
+        });
+
+        if app.shrine_ui.show_scanned_manager {
+            Frame::none()
+                .fill(tp.bg_input)
+                .stroke(Stroke::new(1.0_f32, tp.divider))
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 7.0;
+
+                    let mut quick_add_submit = false;
+                    let mut enter_hit = false;
+                    let add_input_w = (ui.available_width() - 68.0).clamp(120.0, 320.0);
+
+                    let input_resp = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let resp = ui.add_sized(
+                                [add_input_w, 23.0],
+                                TextEdit::singleline(&mut app.shrine_ui.quick_add_talent)
+                                    .hint_text("Thêm 1 talent... (Enter để thêm)")
+                                    .margin(Margin::symmetric(7.0, 4.0)),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                enter_hit = true;
+                                quick_add_submit = true;
+                            }
+
+                            if ui
+                                .add_enabled(
+                                    !app.shrine_ui.quick_add_talent.trim().is_empty(),
+                                    flat_btn(
+                                        rt_bold("Thêm", 10.5, tp.header_text),
+                                        tp.header_bg,
+                                        tp.border_outer,
+                                        tp.rounding,
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                quick_add_submit = true;
+                            }
+                            if ui.available_width() >= 220.0 {
+                                ui.label(
+                                    RichText::new("Tự bỏ qua trùng (không phân biệt hoa/thường).")
+                                        .size(9.5)
+                                        .color(tp.text_dim),
+                                );
+                            }
+                            resp
+                        })
+                        .inner;
+
+                    if quick_add_submit {
+                        let candidate = app.shrine_ui.quick_add_talent.trim().to_string();
+                        if !candidate.is_empty() {
+                            let incoming = [candidate.clone()];
+                            let (merged, added) = dedupe_scanned_talents(
+                                &app.state.scanned_talents,
+                                &incoming,
+                                shrine::talents_db(),
+                                &app.state.imported_talents,
+                                app.shrine_cfg.fuzzy_threshold,
+                            );
+                            if added == 0 {
+                                *toast_msg = Some(format!(
+                                    "\"{}\" đã có (hoặc trùng fuzzy) trong danh sách đã quét.",
+                                    candidate
+                                ));
+                            } else {
+                                let label = merged
+                                    .last()
+                                    .cloned()
+                                    .unwrap_or_else(|| candidate.clone());
+                                app.state.scanned_talents = merged;
+                                app.shrine_ui.quick_add_talent.clear();
+                                *checklist_changed = true;
+                                *toast_msg = Some(format!(
+                                    "Đã thêm \"{}\" vào danh sách đã quét.",
+                                    label
+                                ));
+                            }
+                            if enter_hit {
+                                input_resp.request_focus();
+                            }
+                        }
+                    }
+
+                    if app.state.scanned_talents.is_empty() {
+                        ui.label(
+                            RichText::new("Chưa có talent nào trong danh sách đã quét.")
+                                .size(10.0)
+                                .color(tp.text_dim),
+                        );
+                    } else {
+                        let mut remove_idx: Option<usize> = None;
+                        ScrollArea::vertical()
+                            .id_salt("shrine_scanned_chips")
+                            .max_height(132.0)
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                                    for (i, name) in app.state.scanned_talents.iter().enumerate() {
+                                        let chip_btn = flat_btn(
+                                            RichText::new(format!("{} ×", name))
+                                                .size(10.0)
+                                                .color(tp.text_main),
+                                            tp.bg_card,
+                                            tp.border_inner,
+                                            tp.rounding,
+                                        );
+                                        if ui
+                                            .add(chip_btn)
+                                            .on_hover_text(format!(
+                                                "Bấm để xóa \"{}\" khỏi danh sách đã quét",
+                                                name
+                                            ))
+                                            .clicked()
+                                        {
+                                            remove_idx = Some(i);
+                                        }
+                                    }
+                                });
+                            });
+                        if let Some(ri) = remove_idx {
+                            let removed = app.state.scanned_talents.remove(ri);
+                            *checklist_changed = true;
+                            *toast_msg = Some(format!(
+                                "Đã xóa \"{}\" khỏi danh sách đã quét.",
+                                removed
+                            ));
+                        }
+                    }
+                });
+        }
     });
 }
 
@@ -801,9 +1054,11 @@ fn draw_toolbar_card(
     let missing_total = cmp.pre_shrine_missing.len() + cmp.post_shrine_obtainable.len();
     show_double_border_card(ui, &tp, tp.bg_card, Margin::symmetric(13.0, 9.0), |ui| {
         ui.set_width(ui.available_width().max(220.0));
-        let wide = ui.available_width() >= 960.0;
+        ui.spacing_mut().item_spacing.y = 7.0;
+        let avail = ui.available_width();
 
-        let draw_filters = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+        // ROW 1: Status filters (LEFT) | Bulk & Export actions (RIGHT)
+        let draw_status_filters = |app: &mut BalancerApp, ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             filter_pill(
                 ui,
@@ -823,103 +1078,332 @@ fn draw_toolbar_card(
                 ui,
                 &mut app.shrine_ui.filter,
                 ShrineFilter::Obtained,
-                format!("Obtained {} · build {}/{} ({:.0}%)", cmp.obtained_count, cmp.obtained_count, cmp.target_count, cmp.progress_pct),
+                format!(
+                    "Obtained {} · build {}/{} ({:.0}%)",
+                    cmp.obtained_count, cmp.obtained_count, cmp.target_count, cmp.progress_pct
+                ),
                 &tp,
             );
-            ui.add_space(4.0);
-            let (sr, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
-            paint_icon(ui.painter(), sr, IconKind::Search, tp.text_dim);
-            ui.add_sized(
-                [168.0, 24.0],
-                TextEdit::singleline(&mut app.shrine_ui.search_query)
-                    .hint_text("Tìm talent, stat...")
-                    .margin(Margin::symmetric(7.0, 4.0)),
-            );
-            if !app.shrine_ui.search_query.is_empty() && ui.small_button("×").on_hover_text("Xóa tìm kiếm").clicked() {
-                app.shrine_ui.search_query.clear();
-            }
         };
 
-        let mut draw_actions = |app: &mut BalancerApp, ui: &mut egui::Ui| {
-            if ui
-                .add(flat_btn(
-                    rt_bold("Copy Checklist", 10.5, tp.header_text),
-                    tp.header_bg,
-                    tp.border_outer,
-                    tp.rounding,
-                ))
-                .clicked()
-            {
-                let md = format_checklist(
-                    cmp,
-                    &app.state.build_name,
-                    app.state.current_power.clamp(0, 20),
-                    app.state.shrine_power.clamp(1, 20),
-                );
-                ui.ctx().copy_text(md);
-                *toast_msg = Some("Đã copy Checklist ([x] / [ ]) để dán vào Discord!".to_string());
-            }
-            if ui
-                .add_enabled(
-                    !app.state.manual_acquired_talents.is_empty(),
-                    flat_btn(
-                        RichText::new(format!("Bỏ tick tay ({})", app.state.manual_acquired_talents.len()))
-                            .size(10.5)
-                            .color(tp.accent_neg),
-                        tp.bg_neg,
-                        tp.accent_neg.linear_multiply(0.55),
-                        tp.rounding,
-                    ),
-                )
-                .on_hover_text("Xóa toàn bộ đánh dấu tay, quay về đúng ảnh quét gốc")
-                .clicked()
-            {
-                app.state.manual_acquired_talents.clear();
-                *checklist_changed = true;
-                *toast_msg = Some("Đã bỏ toàn bộ đánh dấu tay (reset theo ảnh quét gốc).".to_string());
-            }
-            if ui
-                .add_enabled(
-                    !cmp.pre_shrine_missing.is_empty(),
-                    flat_btn(
-                        rt_bold("Tick hết Pre-Shrine", 10.5, tp.accent_pos),
-                        tp.bg_pos,
-                        tp.accent_pos.linear_multiply(0.65),
-                        tp.rounding,
-                    ),
-                )
-                .on_hover_text("Đánh dấu đã lấy toàn bộ talent Pre-Shrine")
-                .clicked()
-            {
-                let cnt = cmp.pre_shrine_missing.len();
-                for e in &cmp.pre_shrine_missing {
-                    app.state.manual_acquired_talents.insert(normalize_talent_key(&e.name));
-                }
-                *checklist_changed = true;
-                *toast_msg = Some(format!("Đã đánh dấu {} talent Pre-Shrine!", cnt));
-            }
-        };
-
-        if wide {
+        if avail >= 980.0 {
             ui.horizontal(|ui| {
-                draw_filters(app, ui);
+                draw_status_filters(app, ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    draw_actions(app, ui);
+                    draw_toolbar_actions(app, ui, cmp, checklist_changed, toast_msg, &tp, true);
                 });
             });
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
-                draw_filters(app, ui);
+                draw_status_filters(app, ui);
             });
-            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
-                draw_actions(app, ui);
+                draw_toolbar_actions(app, ui, cmp, checklist_changed, toast_msg, &tp, false);
+            });
+        }
+
+        wiki_divider(ui, &tp);
+
+        // ROW 2: Rarity filter pills (LEFT) | Sort ComboBox & Search bar (RIGHT)
+        let draw_rarity_filters = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.label(RichText::new("Độ hiếm:").size(10.0).color(tp.text_muted));
+            rarity_filter_pill(
+                ui,
+                &mut app.shrine_ui.rarity_filter,
+                RarityFilter::All,
+                "Mọi độ hiếm",
+                tp.text_main,
+                &tp,
+            );
+            rarity_filter_pill(
+                ui,
+                &mut app.shrine_ui.rarity_filter,
+                RarityFilter::Common,
+                "Common",
+                tp.text_muted,
+                &tp,
+            );
+            rarity_filter_pill(
+                ui,
+                &mut app.shrine_ui.rarity_filter,
+                RarityFilter::Rare,
+                "Rare",
+                tp.accent_neg,
+                &tp,
+            );
+            rarity_filter_pill(
+                ui,
+                &mut app.shrine_ui.rarity_filter,
+                RarityFilter::Advanced,
+                "Advanced",
+                PURPLE_SHRINE,
+                &tp,
+            );
+        };
+
+        let draw_sort_combo = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            ComboBox::from_id_salt("shrine_sort_mode")
+                .width(116.0)
+                .selected_text(app.shrine_ui.sort_mode.label())
+                .show_ui(ui, |ui| {
+                    for mode in [ShrineSort::NameAsc, ShrineSort::StatReq, ShrineSort::Rarity] {
+                        ui.selectable_value(&mut app.shrine_ui.sort_mode, mode, mode.label());
+                    }
+                });
+        };
+
+        let draw_search_box = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            ui.add_sized(
+                [178.0, 23.0],
+                TextEdit::singleline(&mut app.shrine_ui.search_query)
+                    .hint_text("Tìm talent, stat...")
+                    .margin(Margin::symmetric(7.0, 4.0)),
+            );
+        };
+
+        if avail >= 740.0 {
+            ui.horizontal(|ui| {
+                draw_rarity_filters(app, ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if !app.shrine_ui.search_query.is_empty()
+                        && ui.small_button("×").on_hover_text("Xóa tìm kiếm").clicked()
+                    {
+                        app.shrine_ui.search_query.clear();
+                    }
+                    draw_search_box(app, ui);
+                    let (sr, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                    paint_icon(ui.painter(), sr, IconKind::Search, tp.text_dim);
+                    ui.add_space(6.0);
+                    draw_sort_combo(app, ui);
+                    ui.label(RichText::new("Sắp xếp:").size(10.0).color(tp.text_muted));
+                });
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                draw_rarity_filters(app, ui);
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                ui.label(RichText::new("Sắp xếp:").size(10.0).color(tp.text_muted));
+                draw_sort_combo(app, ui);
+                ui.add_space(4.0);
+                let (sr, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                paint_icon(ui.painter(), sr, IconKind::Search, tp.text_dim);
+                draw_search_box(app, ui);
+                if !app.shrine_ui.search_query.is_empty()
+                    && ui.small_button("×").on_hover_text("Xóa tìm kiếm").clicked()
+                {
+                    app.shrine_ui.search_query.clear();
+                }
             });
         }
     });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_toolbar_actions(
+    app: &mut BalancerApp,
+    ui: &mut egui::Ui,
+    cmp: &ShrineComparison,
+    checklist_changed: &mut bool,
+    toast_msg: &mut Option<String>,
+    tp: &theme::ThemePalette,
+    rtl: bool,
+) {
+    #[derive(Clone, Copy)]
+    enum ToolbarAction {
+        TickPre,
+        TickPost,
+        ClearManual,
+        CopyMissing,
+        CopyAll,
+    }
+
+    let order = if rtl {
+        [
+            ToolbarAction::CopyAll,
+            ToolbarAction::CopyMissing,
+            ToolbarAction::ClearManual,
+            ToolbarAction::TickPost,
+            ToolbarAction::TickPre,
+        ]
+    } else {
+        [
+            ToolbarAction::TickPre,
+            ToolbarAction::TickPost,
+            ToolbarAction::ClearManual,
+            ToolbarAction::CopyMissing,
+            ToolbarAction::CopyAll,
+        ]
+    };
+
+    for act in order {
+        match act {
+            ToolbarAction::CopyAll => {
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Copy Checklist", 10.5, tp.header_text),
+                        tp.header_bg,
+                        tp.border_outer,
+                        tp.rounding,
+                    ))
+                    .on_hover_text("Copy toàn bộ Checklist ([x] / [ ]) để dán vào Discord")
+                    .clicked()
+                {
+                    let md = format_checklist(
+                        cmp,
+                        &app.state.build_name,
+                        app.state.current_power.clamp(0, 20),
+                        app.state.shrine_power.clamp(1, 20),
+                    );
+                    ui.ctx().copy_text(md);
+                    *toast_msg =
+                        Some("Đã copy Checklist ([x] / [ ]) để dán vào Discord!".to_string());
+                }
+            }
+            ToolbarAction::CopyMissing => {
+                let missing_total =
+                    cmp.pre_shrine_missing.len() + cmp.post_shrine_obtainable.len();
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Copy còn thiếu", 10.5, tp.text_main),
+                        tp.bg_input,
+                        tp.border_outer,
+                        tp.rounding,
+                    ))
+                    .on_hover_text("Chỉ copy danh sách talent Pre/Post-Shrine còn thiếu cho Discord")
+                    .clicked()
+                {
+                    let md = format_missing_only(cmp, &app.state.build_name);
+                    ui.ctx().copy_text(md);
+                    *toast_msg = Some(if missing_total == 0 {
+                        "Đã đủ talent — đã copy thông báo hoàn thành cho Discord!".to_string()
+                    } else {
+                        format!(
+                            "Đã copy {} talent còn thiếu (định dạng Discord)!",
+                            missing_total
+                        )
+                    });
+                }
+            }
+            ToolbarAction::ClearManual => {
+                if ui
+                    .add_enabled(
+                        !app.state.manual_acquired_talents.is_empty(),
+                        flat_btn(
+                            RichText::new(format!(
+                                "Bỏ tick tay ({})",
+                                app.state.manual_acquired_talents.len()
+                            ))
+                            .size(10.5)
+                            .color(tp.accent_neg),
+                            tp.bg_neg,
+                            tp.accent_neg.linear_multiply(0.55),
+                            tp.rounding,
+                        ),
+                    )
+                    .on_hover_text("Xóa toàn bộ đánh dấu tay, quay về đúng ảnh quét gốc")
+                    .clicked()
+                {
+                    app.state.manual_acquired_talents.clear();
+                    *checklist_changed = true;
+                    *toast_msg = Some(
+                        "Đã bỏ toàn bộ đánh dấu tay (reset theo ảnh quét gốc).".to_string(),
+                    );
+                }
+            }
+            ToolbarAction::TickPost => {
+                if ui
+                    .add_enabled(
+                        !cmp.post_shrine_obtainable.is_empty(),
+                        flat_btn(
+                            RichText::new("Tick hết Post-Shrine")
+                                .size(10.5)
+                                .color(tp.accent_warn),
+                            tp.bg_warn,
+                            tp.accent_warn.linear_multiply(0.60),
+                            tp.rounding,
+                        ),
+                    )
+                    .on_hover_text("Đánh dấu đã lấy toàn bộ talent Post-Shrine")
+                    .clicked()
+                {
+                    let cnt = cmp.post_shrine_obtainable.len();
+                    for e in &cmp.post_shrine_obtainable {
+                        app.state
+                            .manual_acquired_talents
+                            .insert(normalize_talent_key(&e.name));
+                    }
+                    *checklist_changed = true;
+                    *toast_msg = Some(format!("Đã đánh dấu {} talent Post-Shrine!", cnt));
+                }
+            }
+            ToolbarAction::TickPre => {
+                if ui
+                    .add_enabled(
+                        !cmp.pre_shrine_missing.is_empty(),
+                        flat_btn(
+                            rt_bold("Tick hết Pre-Shrine", 10.5, tp.accent_pos),
+                            tp.bg_pos,
+                            tp.accent_pos.linear_multiply(0.65),
+                            tp.rounding,
+                        ),
+                    )
+                    .on_hover_text("Đánh dấu đã lấy toàn bộ talent Pre-Shrine")
+                    .clicked()
+                {
+                    let cnt = cmp.pre_shrine_missing.len();
+                    for e in &cmp.pre_shrine_missing {
+                        app.state
+                            .manual_acquired_talents
+                            .insert(normalize_talent_key(&e.name));
+                    }
+                    *checklist_changed = true;
+                    *toast_msg = Some(format!("Đã đánh dấu {} talent Pre-Shrine!", cnt));
+                }
+            }
+        }
+    }
+}
+
+fn rarity_filter_pill(
+    ui: &mut egui::Ui,
+    cur: &mut RarityFilter,
+    target: RarityFilter,
+    label: &str,
+    accent: Color32,
+    tp: &theme::ThemePalette,
+) {
+    let active = *cur == target;
+    let btn = flat_btn(
+        if active {
+            rt_bold(label, 10.0, tp.header_text)
+        } else {
+            RichText::new(label).size(10.0).color(if target == RarityFilter::All {
+                tp.text_main
+            } else {
+                accent
+            })
+        },
+        if active { tp.header_bg } else { tp.bg_input },
+        if active { tp.border_outer } else { tp.border_inner },
+        tp.rounding,
+    );
+    let tip = match target {
+        RarityFilter::All => "Hiện tất cả độ hiếm (kể cả talent chưa có metadata)",
+        RarityFilter::Common => "Chỉ hiện talent độ hiếm Common",
+        RarityFilter::Rare => "Chỉ hiện talent độ hiếm Rare",
+        RarityFilter::Advanced => "Chỉ hiện talent độ hiếm Advanced",
+    };
+    if ui.add(btn).on_hover_text(tip).clicked() {
+        *cur = target;
+    }
 }
 
 fn filter_pill(
@@ -1015,7 +1499,7 @@ fn draw_missing_card(
             let empty_msg = if total_count == 0 {
                 "Không còn talent nào thiếu ở nhóm này."
             } else {
-                "Không có talent khớp từ khóa tìm kiếm."
+                "Không có talent khớp bộ lọc / tìm kiếm."
             };
             ui.add_space(4.0);
             ui.label(
@@ -1025,6 +1509,11 @@ fn draw_missing_card(
             );
             ui.add_space(4.0);
         } else {
+            let section_badge = if id_salt == "pre_shrine" {
+                "Pre-Shrine Missing"
+            } else {
+                "Post-Shrine Obtainable"
+            };
             let mut to_add = None;
             ScrollArea::vertical()
                 .id_salt(("shrine_list", id_salt))
@@ -1036,6 +1525,7 @@ fn draw_missing_card(
                             wiki_divider(ui, &tp);
                         }
                         let mut checked = false;
+                        let mut child_hovered = false;
                         let row_bg = if idx % 2 == 1 {
                             tp.bg_input
                         } else {
@@ -1049,25 +1539,31 @@ fn draw_missing_card(
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     let row_avail = ui.available_width();
-                                    let has_rarity = !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
-                                    let tags_reserve = if !e.req_summary.is_empty() && has_rarity {
-                                        168.0
-                                    } else if !e.req_summary.is_empty() {
-                                        110.0
-                                    } else if has_rarity {
-                                        68.0
+                                    let has_rarity =
+                                        !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
+                                    let req_w = if e.req_summary.is_empty() {
+                                        0.0
+                                    } else {
+                                        (e.req_summary.len() as f32 * 5.6 + 18.0).clamp(58.0, 145.0)
+                                    };
+                                    let rar_w = if has_rarity {
+                                        (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
                                     } else {
                                         0.0
                                     };
-                                    let name_col_w = (row_avail - 28.0 - tags_reserve).max(95.0);
+                                    let tags_reserve = req_w
+                                        + rar_w
+                                        + if req_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
+                                    let name_col_w = (row_avail - 32.0 - tags_reserve).max(80.0);
 
                                     // Crisp compact checkbox only (aligns every talent name cleanly)
-                                    if ui
+                                    let cb_resp = ui
                                         .checkbox(&mut checked, "")
-                                        .on_hover_text("Đánh dấu đã lấy (chuyển sang nhóm Đã có)")
-                                        .changed()
-                                        && checked
-                                    {
+                                        .on_hover_text("Đánh dấu đã lấy (chuyển sang nhóm Đã có)");
+                                    if cb_resp.hovered() {
+                                        child_hovered = true;
+                                    }
+                                    if cb_resp.changed() && checked {
                                         to_add = Some(e.norm_key.clone());
                                     }
 
@@ -1085,7 +1581,19 @@ fn draw_missing_card(
                                                         .truncate()
                                                         .sense(Sense::click()),
                                                 )
-                                                .on_hover_text("Bấm để đánh dấu đã lấy");
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        section_badge,
+                                                        accent,
+                                                        Some("Bấm tên hoặc checkbox để đánh dấu đã lấy."),
+                                                        &tp,
+                                                    );
+                                                });
+                                            if name_resp.hovered() {
+                                                child_hovered = true;
+                                            }
                                             if name_resp.clicked() {
                                                 to_add = Some(e.norm_key.clone());
                                             }
@@ -1096,12 +1604,27 @@ fn draw_missing_card(
                                                 (true, true) => String::new(),
                                             };
                                             if !sub.is_empty() {
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(sub).size(9.5).color(tp.text_muted),
+                                                let sub_resp = ui
+                                                    .add(
+                                                        egui::Label::new(
+                                                            RichText::new(sub).size(9.5).color(tp.text_muted),
+                                                        )
+                                                        .truncate()
+                                                        .sense(Sense::hover()),
                                                     )
-                                                    .truncate(),
-                                                );
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            section_badge,
+                                                            accent,
+                                                            Some("Bấm tên hoặc checkbox để đánh dấu đã lấy."),
+                                                            &tp,
+                                                        );
+                                                    });
+                                                if sub_resp.hovered() {
+                                                    child_hovered = true;
+                                                }
                                             }
                                         },
                                     );
@@ -1110,29 +1633,51 @@ fn draw_missing_card(
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         if !e.req_summary.is_empty() {
-                                            mini_tag(
+                                            let tr = mini_tag(
                                                 ui,
                                                 &e.req_summary,
                                                 tp.text_muted,
                                                 tp.bg_input,
                                                 tp.divider,
                                                 tp.rounding,
-                                            );
+                                            )
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    section_badge,
+                                                    accent,
+                                                    Some("Bấm tên hoặc checkbox để đánh dấu đã lấy."),
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
-                                        if !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common") {
-                                            let (rfg, rbg) = if e.rarity.eq_ignore_ascii_case("Advanced") {
-                                                (PURPLE_SHRINE, Color32::from_rgb(236, 230, 248))
-                                            } else {
-                                                (tp.accent_neg, tp.bg_neg)
-                                            };
-                                            mini_tag(
+                                        if has_rarity {
+                                            let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
+                                            let tr = mini_tag(
                                                 ui,
                                                 &e.rarity,
                                                 rfg,
                                                 rbg,
                                                 rfg.linear_multiply(0.45),
                                                 tp.rounding,
-                                            );
+                                            )
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    section_badge,
+                                                    accent,
+                                                    Some("Bấm tên hoặc checkbox để đánh dấu đã lấy."),
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
                                     });
                                 });
@@ -1145,6 +1690,18 @@ fn draw_missing_card(
                             Rounding::ZERO,
                             accent,
                         );
+                        if !child_hovered {
+                            resp.response.on_hover_ui(|ui| {
+                                show_talent_tooltip(
+                                    ui,
+                                    e,
+                                    section_badge,
+                                    accent,
+                                    Some("Bấm tên hoặc checkbox để đánh dấu đã lấy."),
+                                    &tp,
+                                );
+                            });
+                        }
                     }
                 });
             if let Some(nk) = to_add {
@@ -1182,7 +1739,7 @@ fn draw_matched_card(
             let empty_msg = if total_count == 0 {
                 "Chưa có talent nào khớp (quét ảnh hoặc tick chọn bên trái)."
             } else {
-                "Không có talent khớp từ khóa tìm kiếm."
+                "Không có talent khớp bộ lọc / tìm kiếm."
             };
             ui.add_space(4.0);
             ui.label(RichText::new(empty_msg).size(11.0).color(tp.text_dim));
@@ -1198,6 +1755,12 @@ fn draw_matched_card(
                         if idx > 0 {
                             wiki_divider(ui, &tp);
                         }
+                        let mut child_hovered = false;
+                        let action_hint = if e.acquired_manually {
+                            Some("Bấm tên hoặc checkbox để bỏ đánh dấu tay (đưa lại nhóm Pre/Post-Shrine).")
+                        } else {
+                            Some("Đã khớp từ ảnh / text quét.")
+                        };
                         let row_bg = if idx % 2 == 1 {
                             tp.bg_input
                         } else {
@@ -1212,21 +1775,22 @@ fn draw_matched_card(
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     let row_avail = ui.available_width();
                                     let tags_reserve = match (e.acquired_manually, e.acquired_scanned) {
-                                        (true, true) => 138.0,
-                                        (true, false) => 92.0,
-                                        (false, true) => 56.0,
+                                        (true, true) => 146.0,
+                                        (true, false) => 96.0,
+                                        (false, true) => 58.0,
                                         (false, false) => 0.0,
                                     };
-                                    let name_col_w = (row_avail - 28.0 - tags_reserve).max(95.0);
+                                    let name_col_w = (row_avail - 32.0 - tags_reserve).max(80.0);
 
                                     if e.acquired_manually {
                                         let mut is_on = true;
-                                        if ui
+                                        let cb_resp = ui
                                             .checkbox(&mut is_on, "")
-                                            .on_hover_text("Bỏ tick để đưa talent quay lại nhóm Pre/Post-Shrine")
-                                            .changed()
-                                            && !is_on
-                                        {
+                                            .on_hover_text("Bỏ tick để đưa talent quay lại nhóm Pre/Post-Shrine");
+                                        if cb_resp.hovered() {
+                                            child_hovered = true;
+                                        }
+                                        if cb_resp.changed() && !is_on {
                                             to_remove = Some(e.norm_key.clone());
                                         }
                                     } else {
@@ -1242,19 +1806,54 @@ fn draw_matched_card(
                                             ui.set_width(name_col_w);
                                             ui.set_max_width(name_col_w);
                                             ui.spacing_mut().item_spacing.y = 1.0;
-                                            let name_resp = ui.add(
-                                                egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
-                                                    .truncate()
-                                                    .sense(if e.acquired_manually { Sense::click() } else { Sense::hover() }),
-                                            );
-                                            if e.acquired_manually && name_resp.on_hover_text("Bấm để bỏ đánh dấu tay").clicked() {
+                                            let name_resp = ui
+                                                .add(
+                                                    egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
+                                                        .truncate()
+                                                        .sense(if e.acquired_manually {
+                                                            Sense::click()
+                                                        } else {
+                                                            Sense::hover()
+                                                        }),
+                                                )
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        "Đã có (Matched)",
+                                                        tp.accent_pos,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                            if name_resp.hovered() {
+                                                child_hovered = true;
+                                            }
+                                            if e.acquired_manually && name_resp.clicked() {
                                                 to_remove = Some(e.norm_key.clone());
                                             }
                                             if !e.category.is_empty() {
-                                                ui.add(
-                                                    egui::Label::new(RichText::new(&e.category).size(9.5).color(tp.text_dim))
-                                                        .truncate(),
-                                                );
+                                                let sub_resp = ui
+                                                    .add(
+                                                        egui::Label::new(
+                                                            RichText::new(&e.category).size(9.5).color(tp.text_dim),
+                                                        )
+                                                        .truncate()
+                                                        .sense(Sense::hover()),
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            "Đã có (Matched)",
+                                                            tp.accent_pos,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                if sub_resp.hovered() {
+                                                    child_hovered = true;
+                                                }
                                             }
                                         },
                                     );
@@ -1262,22 +1861,30 @@ fn draw_matched_card(
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         if e.acquired_manually {
-                                            mini_tag(
+                                            let tr = mini_tag(
                                                 ui,
                                                 "Đánh dấu tay",
                                                 tp.accent_pos,
                                                 tp.bg_pos,
                                                 tp.accent_pos.linear_multiply(0.45),
                                                 tp.rounding,
-                                            );
+                                            )
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    "Đã có (Matched)",
+                                                    tp.accent_pos,
+                                                    action_hint,
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
                                         if e.acquired_scanned {
-                                            let tip = if let Some(ref raw) = e.raw_ocr_text {
-                                                format!("Khớp từ \"{}\": {:.0}%", raw, e.match_score * 100.0)
-                                            } else {
-                                                "Quét từ ảnh".to_string()
-                                            };
-                                            mini_tag(
+                                            let tr = mini_tag(
                                                 ui,
                                                 "Từ ảnh",
                                                 tp.text_muted,
@@ -1285,7 +1892,19 @@ fn draw_matched_card(
                                                 tp.divider,
                                                 tp.rounding,
                                             )
-                                            .on_hover_text(tip);
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    "Đã có (Matched)",
+                                                    tp.accent_pos,
+                                                    action_hint,
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
                                     });
                                 });
@@ -1297,6 +1916,18 @@ fn draw_matched_card(
                             Rounding::ZERO,
                             tp.accent_pos,
                         );
+                        if !child_hovered {
+                            resp.response.on_hover_ui(|ui| {
+                                show_talent_tooltip(
+                                    ui,
+                                    e,
+                                    "Đã có (Matched)",
+                                    tp.accent_pos,
+                                    action_hint,
+                                    &tp,
+                                );
+                            });
+                        }
                     }
                 });
             if let Some(nk) = to_remove {
@@ -1328,7 +1959,7 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
             let empty_msg = if total_count == 0 {
                 "Không phát hiện talent dư ngoài build."
             } else {
-                "Không có talent khớp từ khóa tìm kiếm."
+                "Không có talent khớp bộ lọc / tìm kiếm."
             };
             ui.add_space(4.0);
             ui.label(RichText::new(empty_msg).size(11.0).color(tp.text_dim));
@@ -1336,13 +1967,16 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
         } else {
             ScrollArea::vertical()
                 .id_salt("shrine_list_extra")
-                .max_height(300.0)
+                .max_height(460.0)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (idx, e) in entries.iter().enumerate() {
                         if idx > 0 {
                             wiki_divider(ui, &tp);
                         }
+                        let mut child_hovered = false;
+                        let action_hint =
+                            Some("Talent này không nằm trong danh sách build đã import.");
                         let row_bg = if idx % 2 == 1 {
                             tp.bg_input
                         } else {
@@ -1355,15 +1989,22 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     let row_avail = ui.available_width();
-                                    let has_rarity = !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
-                                    let tags_reserve = if !e.category.is_empty() && has_rarity {
-                                        140.0
-                                    } else if !e.category.is_empty() || has_rarity {
-                                        82.0
+                                    let has_rarity =
+                                        !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
+                                    let cat_w = if e.category.is_empty() {
+                                        0.0
+                                    } else {
+                                        (e.category.len() as f32 * 5.6 + 16.0).clamp(52.0, 112.0)
+                                    };
+                                    let rar_w = if has_rarity {
+                                        (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
                                     } else {
                                         0.0
                                     };
-                                    let name_col_w = (row_avail - tags_reserve - 8.0).max(95.0);
+                                    let tags_reserve = cat_w
+                                        + rar_w
+                                        + if cat_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
+                                    let name_col_w = (row_avail - tags_reserve - 10.0).max(80.0);
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(name_col_w, 28.0),
                                         Layout::top_down(Align::Min),
@@ -1371,29 +2012,98 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                                             ui.set_width(name_col_w);
                                             ui.set_max_width(name_col_w);
                                             ui.spacing_mut().item_spacing.y = 1.0;
-                                            ui.add(
-                                                egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main)).truncate(),
-                                            );
-                                            ui.add(
-                                                egui::Label::new(RichText::new(&e.reason).size(9.5).color(tp.text_muted))
-                                                    .truncate(),
-                                            );
+                                            let name_resp = ui
+                                                .add(
+                                                    egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
+                                                        .truncate()
+                                                        .sense(Sense::hover()),
+                                                )
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        "Lấy dư / Off-Build",
+                                                        tp.accent_warn,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                            if name_resp.hovered() {
+                                                child_hovered = true;
+                                            }
+                                            let sub_resp = ui
+                                                .add(
+                                                    egui::Label::new(
+                                                        RichText::new(&e.reason)
+                                                            .size(9.5)
+                                                            .color(tp.text_muted),
+                                                    )
+                                                    .truncate()
+                                                    .sense(Sense::hover()),
+                                                )
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        "Lấy dư / Off-Build",
+                                                        tp.accent_warn,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                            if sub_resp.hovered() {
+                                                child_hovered = true;
+                                            }
                                         },
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         if !e.category.is_empty() {
-                                            mini_tag(ui, &e.category, tp.text_muted, tp.bg_input, tp.divider, tp.rounding);
+                                            let tr = mini_tag(
+                                                ui,
+                                                &e.category,
+                                                tp.text_muted,
+                                                tp.bg_input,
+                                                tp.divider,
+                                                tp.rounding,
+                                            )
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    "Lấy dư / Off-Build",
+                                                    tp.accent_warn,
+                                                    action_hint,
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
-                                        if !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common") {
-                                            mini_tag(
+                                        if has_rarity {
+                                            let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
+                                            let tr = mini_tag(
                                                 ui,
                                                 &e.rarity,
-                                                tp.accent_warn,
-                                                tp.bg_warn,
-                                                tp.accent_warn.linear_multiply(0.45),
+                                                rfg,
+                                                rbg,
+                                                rfg.linear_multiply(0.45),
                                                 tp.rounding,
-                                            );
+                                            )
+                                            .on_hover_ui(|ui| {
+                                                show_talent_tooltip(
+                                                    ui,
+                                                    e,
+                                                    "Lấy dư / Off-Build",
+                                                    tp.accent_warn,
+                                                    action_hint,
+                                                    &tp,
+                                                );
+                                            });
+                                            if tr.hovered() {
+                                                child_hovered = true;
+                                            }
                                         }
                                     });
                                 });
@@ -1404,10 +2114,231 @@ fn draw_extra_card(entries: &[TalentEntry], total_count: usize, ui: &mut egui::U
                             Rounding::ZERO,
                             tp.accent_warn,
                         );
+                        if !child_hovered {
+                            resp.response.on_hover_ui(|ui| {
+                                show_talent_tooltip(
+                                    ui,
+                                    e,
+                                    "Lấy dư / Off-Build",
+                                    tp.accent_warn,
+                                    action_hint,
+                                    &tp,
+                                );
+                            });
+                        }
                     }
                 });
         }
     });
+}
+
+fn rarity_rank(rarity: &str) -> u8 {
+    let r = rarity.trim().to_ascii_lowercase();
+    if r == "advanced" {
+        3
+    } else if r == "rare" {
+        2
+    } else if r == "common" {
+        1
+    } else {
+        0
+    }
+}
+
+fn rarity_colors(rarity: &str, tp: &theme::ThemePalette) -> (Color32, Color32) {
+    if rarity.eq_ignore_ascii_case("Advanced") {
+        let bg = if tp.is_light_cards {
+            Color32::from_rgb(236, 230, 248)
+        } else {
+            Color32::from_rgba_unmultiplied(139, 92, 246, 42)
+        };
+        (PURPLE_SHRINE, bg)
+    } else if rarity.eq_ignore_ascii_case("Rare") {
+        (tp.accent_neg, tp.bg_neg)
+    } else {
+        (tp.text_muted, tp.bg_input)
+    }
+}
+
+fn matches_rarity_filter(entry: &TalentEntry, rf: RarityFilter) -> bool {
+    let r = entry.rarity.trim();
+    match rf {
+        RarityFilter::All => true,
+        RarityFilter::Common => r.eq_ignore_ascii_case("Common"),
+        RarityFilter::Rare => r.eq_ignore_ascii_case("Rare"),
+        RarityFilter::Advanced => r.eq_ignore_ascii_case("Advanced"),
+    }
+}
+
+fn parse_max_stat_req(req_summary: &str) -> i32 {
+    req_summary
+        .split(',')
+        .filter_map(|part| {
+            part.split_whitespace()
+                .next()
+                .and_then(|num| num.parse::<i32>().ok())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn parse_total_stat_req(req_summary: &str) -> i32 {
+    req_summary
+        .split(',')
+        .filter_map(|part| {
+            part.split_whitespace()
+                .next()
+                .and_then(|num| num.parse::<i32>().ok())
+        })
+        .sum()
+}
+
+fn sort_entries(entries: &mut [TalentEntry], mode: ShrineSort) {
+    match mode {
+        ShrineSort::NameAsc => {
+            entries.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        }
+        ShrineSort::StatReq => {
+            entries.sort_by(|a, b| {
+                let ma = parse_max_stat_req(&a.req_summary);
+                let mb = parse_max_stat_req(&b.req_summary);
+                mb.cmp(&ma)
+                    .then_with(|| {
+                        parse_total_stat_req(&b.req_summary)
+                            .cmp(&parse_total_stat_req(&a.req_summary))
+                    })
+                    .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            });
+        }
+        ShrineSort::Rarity => {
+            entries.sort_by(|a, b| {
+                rarity_rank(&b.rarity)
+                    .cmp(&rarity_rank(&a.rarity))
+                    .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            });
+        }
+    }
+}
+
+fn show_talent_tooltip(
+    ui: &mut egui::Ui,
+    e: &TalentEntry,
+    section_badge: &str,
+    section_color: Color32,
+    action_hint: Option<&str>,
+    tp: &theme::ThemePalette,
+) {
+    ui.set_max_width(320.0);
+    ui.spacing_mut().item_spacing.y = 4.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 2.0);
+        ui.label(rt_bold(&e.name, 12.0, tp.text_main));
+        mini_tag(
+            ui,
+            section_badge,
+            section_color,
+            tp.bg_input,
+            section_color.linear_multiply(0.55),
+            tp.rounding,
+        );
+    });
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(5.0, 3.0);
+        if !e.rarity.is_empty() {
+            let (rfg, rbg) = rarity_colors(&e.rarity, tp);
+            mini_tag(
+                ui,
+                &e.rarity,
+                rfg,
+                rbg,
+                rfg.linear_multiply(0.45),
+                tp.rounding,
+            );
+        } else {
+            mini_tag(
+                ui,
+                "Độ hiếm: Chưa rõ",
+                tp.text_dim,
+                tp.bg_input,
+                tp.divider,
+                tp.rounding,
+            );
+        }
+        if !e.category.is_empty() {
+            mini_tag(
+                ui,
+                &e.category,
+                tp.text_muted,
+                tp.bg_input,
+                tp.divider,
+                tp.rounding,
+            );
+        }
+        if !e.req_summary.is_empty() {
+            mini_tag(
+                ui,
+                &format!("Yêu cầu: {}", e.req_summary),
+                tp.text_main,
+                tp.bg_input,
+                tp.border_inner,
+                tp.rounding,
+            );
+        }
+    });
+
+    if !e.desc.is_empty() {
+        wiki_divider(ui, tp);
+        ui.add(
+            egui::Label::new(
+                RichText::new(&e.desc)
+                    .size(10.0)
+                    .color(tp.text_muted),
+            )
+            .wrap(),
+        );
+    }
+
+    if !e.reason.is_empty() {
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("Lý do: {}", e.reason))
+                    .size(10.5)
+                    .color(tp.text_muted),
+            )
+            .wrap(),
+        );
+    }
+
+    if e.acquired_scanned || e.acquired_manually {
+        let mut src_parts = Vec::new();
+        if e.acquired_scanned {
+            src_parts.push("Từ ảnh / text");
+        }
+        if e.acquired_manually {
+            src_parts.push("Đánh dấu tay");
+        }
+        ui.label(
+            RichText::new(format!("Nguồn: {}", src_parts.join(" + ")))
+                .size(10.0)
+                .color(tp.accent_pos),
+        );
+    }
+
+    if e.acquired_scanned {
+        let raw_txt = e.raw_ocr_text.as_deref().unwrap_or(&e.name);
+        let score_line = if e.match_score > 0.0 {
+            format!("OCR match: \"{}\" ({:.0}%)", raw_txt, e.match_score * 100.0)
+        } else {
+            format!("OCR raw: \"{}\" (chưa khớp DB)", raw_txt)
+        };
+        ui.add(egui::Label::new(RichText::new(score_line).size(10.0).color(tp.text_dim)).wrap());
+    }
+
+    if let Some(hint) = action_hint {
+        wiki_divider(ui, tp);
+        ui.label(RichText::new(hint).size(9.5).color(tp.text_dim));
+    }
 }
 
 fn section_heading(ui: &mut egui::Ui, label: &str, tp: &theme::ThemePalette) {

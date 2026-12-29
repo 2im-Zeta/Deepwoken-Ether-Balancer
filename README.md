@@ -8,7 +8,7 @@
   - **155 bản ghi sát thương L5** (từ `deepwoken.co`, có cờ `noOnHit` cho `Gaze` / `Glare` / `Iceberg`).
   - **441 món Equipment** (innate stats, pips, Quality Stars, Drowned, set & innate talents).
   - **109 Outfits** (kháng vật lý/nguyên tố & **46 outfit có Ether Regen > 0**).
-  - **264 Talents** (`data/talents.json` phục vụ đối chiếu Shrine of Order & fuzzy matching; có thể ghi đè cạnh `.exe`).
+  - **973 Talents** (`data/talents.json`, đồng bộ từ Deepwoken Builder API với **951 mô tả chính thức**, đã lọc trùng lặp `VOI` / Vow of Iron, phục vụ đối chiếu Shrine of Order & fuzzy matching; có thể ghi đè cạnh `.exe`).
   - **38 Talent phòng thủ** (đã lọc bỏ trùng lặp `VOI` / Vow of Iron).
 - **Kết nối mạng chỉ khi bạn chủ động dùng:**
   - `Auto-Update` → GitHub Releases (`api.github.com` / `github.com`).
@@ -21,7 +21,7 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.5.3`)
+## Giao diện & Bố cục (`v3.6.0`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
@@ -59,10 +59,10 @@
 - **`DAMAGE REDUCTION`**: **vs Physical** (`Outfit`, `Equipment`, `Exoskeleton` scale theo `FTD < 40`, **`Padded Armor`** `Blunt ×0.97`, **`Steel Scales`** `Slash ×0.97`, trung bình EHP 2 loại) và **vs Attunement** (stack nhân từng món theo từng nguyên tố + trung bình EHP 7 hệ).
 - **`ETHER & TEMPO`**, **`ĐÁNH GIÁ BUILD`** (Sống sót / Kinh tế Ether / cảnh báo), phân bổ Deep Gems và danh sách nguyên liệu (`Copy`).
 
-### 5. `Shrine` — Shrine of Order Talent Checker
-- **Timeline `Power 0 → 20`**: nút `<` / `>`, chấm tròn `Power X`, hình thoi tím mốc `shrine_power`, bấm số để nhảy Power, cảnh báo khi `current_power >= shrine_power` mà vẫn thiếu Pre-Shrine.
-- **Quét ảnh & Fuzzy Matching**: chọn nhiều ảnh (`rfd`), dán ảnh chụp màn hình bằng `Ctrl+V` (`arboard`), quét bằng Gemini Vision API chạy nền (gửi key qua header `x-goog-api-key`) hoặc dán text tay; tự sửa lỗi OCR bằng `strsim` (`Jaro-Winkler` + `Levenshtein`).
-- **Đánh dấu "Đã lấy" thủ công**: tick `[ ] Đã lấy` ngay ở Pre-Shrine / Post-Shrine để chuyển sang `Matched` kèm nhãn `[Đánh dấu tay]`; bộ lọc `To obtain` / `Obtained X · build X/Y` / `Hiện cả đã lấy`, nút **`Đánh dấu tất cả Pre-Shrine`**, **`Bỏ hết đánh dấu tay`**, và **`Copy Checklist`** (`[x]` / `[ ]`).
+### 5. `Talents` (`Shrine`) — Shrine of Order Talent Checker
+- **Timeline `Power 0 → 20` & Pre-Shrine Stat Drop Strip**: nút `<` / `>`, chấm tròn `Power X`, hình thoi tím mốc `shrine_power`, bấm số để nhảy Power, cảnh báo khi `current_power >= shrine_power` mà vẫn thiếu Pre-Shrine; dải pill **Stat Drop** (`FTD 90→65`, `AGI 45→25`, sắp xếp giảm dần theo mức tụt) giúp nhìn ngay lý do talent Pre-Shrine khẩn cấp.
+- **Quét ảnh OCR & Quản lý talent đã quét**: chọn nhiều ảnh (`rfd`), dán ảnh chụp màn hình bằng `Ctrl+V` (`arboard`), quét bằng Gemini Vision API chạy nền (gửi key qua header `x-goog-api-key`, báo lỗi HTTP rõ ràng và che API key, tự tách nhiễu ký tự OCR/markdown/pipe) hoặc dán text tay; tự sửa lỗi và chống trùng lặp chồng lấn bằng `dedupe_scanned_talents` (`strsim`: `Jaro-Winkler` + `Levenshtein`). Khu vực **`Quản lý talent đã quét (N)`** có thể thu gọn, hiển thị từng chip xóa lẻ (`Ghost ×`) kèm ô **`Thêm 1 talent...`** (`Enter` để thêm).
+- **Checklist, Bộ lọc độ hiếm & Tooltip mô tả**: tick `[ ] Đã lấy` ngay ở Pre-Shrine / Post-Shrine để chuyển sang `Matched` kèm nhãn `[Đánh dấu tay]`; tự động lọc talent non-power theo cả `category` lẫn `rarity` (`Equipment`, `Oath`, `Outfit`, `Weapon`, `Origin`, `Aspect`, `Echo`, `Quest`, ...). Bộ lọc `Tất cả` / `To obtain` / `Obtained`, **lọc độ hiếm** (`Mọi độ hiếm` | `Common` | `Rare` | `Advanced`), **sắp xếp** (`A→Z` | `Yêu cầu stat` | `Độ hiếm`), tìm kiếm nhanh, hover xem **tooltip chi tiết kèm mô tả chính thức (`desc`)**, độ hiếm, category, stat reqs, lý do Pre/Post & điểm khớp OCR. Thanh công cụ có đủ nút **`Tick hết Pre-Shrine`**, **`Tick hết Post-Shrine`**, **`Bỏ tick tay`**, **`Copy Checklist`**, và **`Copy còn thiếu`** (xuất riêng danh sách Pre/Post còn thiếu cho Discord).
 - **Bloodless & `Cryonis` mở rộng**: hỗ trợ `Songchant (0–6)`, `Stat hệ (0–100)`, `Cryonis (-40% E trên băng)` và hiển thị các talent đặc biệt (`A World Without Song`, `Ether Absorption`, `Ether Overdrive`, `Ether Proselyte`, `Saint's Overload`).
 
 ### Khác

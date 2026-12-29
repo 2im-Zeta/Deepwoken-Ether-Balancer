@@ -28,6 +28,8 @@ pub struct TalentDef {
     pub category: String,
     pub reqs: BTreeMap<String, i32>,
     pub is_pre_shrine_hint: bool,
+    #[serde(default)]
+    pub desc: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,6 +147,30 @@ pub fn is_non_power_talent(name: &str, category: &str) -> bool {
             | "shadowcaster"
             | "ironsinger"
             | "bloodrender"
+    )
+}
+
+pub fn is_non_power_talent_entry(name: &str, category: &str, rarity: &str) -> bool {
+    if is_non_power_talent(name, category) {
+        return true;
+    }
+    matches!(
+        rarity.trim().to_ascii_lowercase().as_str(),
+        "origin"
+            | "aspect"
+            | "echo"
+            | "quest"
+            | "oath"
+            | "equipment"
+            | "outfit"
+            | "weapon"
+            | "faction"
+            | "innate"
+            | "murmur"
+            | "spec"
+            | "resonance"
+            | "flaw"
+            | "boon"
     )
 }
 
@@ -321,5 +347,46 @@ pub fn extract_shrine_from_builder_json(obj: &serde_json::Value) -> ExtractedShr
         post_shrine_stats,
         has_pre_shrine,
         shrine_power,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn talent_def_desc_deserialization_defaults_and_reads_value() {
+        let legacy_json = r#"{
+            "name": "Ghost",
+            "rarity": "Advanced",
+            "category": "Agility",
+            "reqs": { "agility": 40 },
+            "is_pre_shrine_hint": true
+        }"#;
+        let legacy: TalentDef = serde_json::from_str(legacy_json).expect("legacy json");
+        assert_eq!(legacy.name, "Ghost");
+        assert_eq!(legacy.desc, "");
+        assert!(legacy.is_pre_shrine_hint);
+
+        let with_desc_json = r#"{
+            "name": "Exoskeleton",
+            "rarity": "Rare",
+            "category": "Bastion",
+            "reqs": { "fortitude": 40 },
+            "is_pre_shrine_hint": false,
+            "desc": "Grants natural armor that absorbs damage."
+        }"#;
+        let with_desc: TalentDef = serde_json::from_str(with_desc_json).expect("with desc json");
+        assert_eq!(with_desc.name, "Exoskeleton");
+        assert_eq!(with_desc.desc, "Grants natural armor that absorbs damage.");
+        assert_eq!(with_desc.reqs.get("fortitude").copied(), Some(40));
+
+        let empty_desc_json = r#"{
+            "name": "Reinforced Armor",
+            "desc": ""
+        }"#;
+        let empty_desc: TalentDef = serde_json::from_str(empty_desc_json).expect("empty desc json");
+        assert_eq!(empty_desc.name, "Reinforced Armor");
+        assert_eq!(empty_desc.desc, "");
     }
 }
