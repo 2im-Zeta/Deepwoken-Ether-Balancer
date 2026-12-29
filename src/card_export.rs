@@ -626,9 +626,9 @@ mod tests {
             using_fallback_combo: false,
         };
         let def = s.defensive_breakdown();
-        let img_p = render_summary_card(&s, &metrics, &def, "3.6.1", ExportTheme::Parchment).unwrap();
+        let img_p = render_summary_card(&s, &metrics, &def, "3.7.0", ExportTheme::Parchment).unwrap();
         assert_eq!((img_p.width(), img_p.height()), (W, H));
-        let img_d = render_summary_card(&s, &metrics, &def, "3.6.1", ExportTheme::Dark).unwrap();
+        let img_d = render_summary_card(&s, &metrics, &def, "3.7.0", ExportTheme::Dark).unwrap();
         assert_eq!((img_d.width(), img_d.height()), (W, H));
         // Confirm the two exported themes visibly differ on the card background
         assert_ne!(img_p.get_pixel(60, 120), img_d.get_pixel(60, 120));

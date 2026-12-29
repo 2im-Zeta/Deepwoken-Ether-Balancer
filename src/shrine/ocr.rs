@@ -1,4 +1,3 @@
-use base64::Engine;
 use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
 use std::collections::BTreeSet;
 use std::io::Cursor;
@@ -6,11 +5,23 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+use std::process::Command;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_OCR_DIM: u32 = 1800;
 const MAX_THUMB_DIM: u32 = 220;
 const CLIPBOARD_RETRY_ATTEMPTS: usize = 8;
 const CLIPBOARD_RETRY_DELAY_MS: u64 = 20;
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub struct LoadedImage {
@@ -216,267 +227,319 @@ pub fn spawn_files_load_thread(paths: Vec<PathBuf>) -> Receiver<BatchLoadResult>
     rx
 }
 
-fn validate_ocr_request(api_key: &str, images_png: &[Vec<u8>]) -> Result<(), String> {
-    if api_key.trim().is_empty() {
-        return Err("Chưa nhập Gemini API Key (mở mục Cài đặt Gemini trong tab Shrine).".to_string());
+fn preprocess_for_ocr(png_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(png_bytes)
+        .map_err(|e| format!("Không giải mã được ảnh để chạy OCR: {}", e))?;
+    let orig_w = img.width();
+    let orig_h = img.height();
+    if orig_w == 0 || orig_h == 0 {
+        return Err("Ảnh rỗng (kích thước 0×0).".to_string());
     }
-    if images_png.is_empty() {
-        return Err("Chưa có ảnh nào để quét — dán ảnh Ctrl+V hoặc chọn file ảnh trước.".to_string());
-    }
-    Ok(())
-}
 
-fn redact_secret(text: &str, secret: &str) -> String {
-    let trimmed = secret.trim();
-    if trimmed.is_empty() {
-        text.to_string()
+    let mut gray = img.into_luma8();
+    let mut sum: u64 = 0;
+    let mut count: u64 = 0;
+    for p in gray.pixels() {
+        sum += p[0] as u64;
+        count += 1;
+    }
+    let avg = if count > 0 {
+        sum as f64 / count as f64
     } else {
-        text.replace(trimmed, "[REDACTED]")
-    }
-}
-
-fn compact_error_snippet(raw: &str, api_key: &str) -> String {
-    let extracted = serde_json::from_str::<serde_json::Value>(raw)
-        .ok()
-        .and_then(|v| {
-            v.pointer("/error/message")
-                .and_then(|m| m.as_str())
-                .map(|s| s.to_string())
-        })
-        .unwrap_or_else(|| raw.to_string());
-    let collapsed = extracted.split_whitespace().collect::<Vec<_>>().join(" ");
-    let redacted = redact_secret(&collapsed, api_key);
-    redacted.chars().take(180).collect()
-}
-
-fn format_gemini_http_error(code: u16, body: &str, model: &str, api_key: &str) -> String {
-    let snippet = compact_error_snippet(body, api_key);
-    let suffix = if snippet.is_empty() {
-        String::new()
-    } else {
-        format!(": {}", snippet)
+        255.0
     };
-    match code {
-        400 => format!(
-            "Gemini API trả lỗi HTTP 400 (yêu cầu, API key hoặc model '{}' không hợp lệ){}",
-            model, suffix
-        ),
-        401 | 403 => format!(
-            "Gemini API từ chối xác thực (HTTP {}) — kiểm tra lại API key và quyền truy cập model '{}'.",
-            code, model
-        ),
-        404 => format!(
-            "Không tìm thấy model '{}' trên Gemini API (HTTP 404) — hãy chọn model khác trong Cài đặt Gemini.",
-            model
-        ),
-        429 => "Gemini API đang giới hạn lượt gọi hoặc hết quota (HTTP 429) — đợi ít giây rồi thử lại.".to_string(),
-        500..=599 => format!(
-            "Máy chủ Gemini tạm thời gặp lỗi (HTTP {}) — vui lòng thử lại sau.",
-            code
-        ),
-        _ => format!("Gemini API trả lỗi HTTP {}{}", code, suffix),
+
+    // Deepwoken screenshots usually have light/cream text on dark backgrounds.
+    if avg < 120.0 {
+        for p in gray.pixels_mut() {
+            p[0] = 255u8.saturating_sub(p[0]);
+        }
     }
+
+    let mut min_l = 255u8;
+    let mut max_l = 0u8;
+    for p in gray.pixels() {
+        if p[0] < min_l {
+            min_l = p[0];
+        }
+        if p[0] > max_l {
+            max_l = p[0];
+        }
+    }
+    let span = max_l.saturating_sub(min_l);
+    if span > 20 {
+        let span_f = span as f32;
+        for p in gray.pixels_mut() {
+            let stretched = ((p[0].saturating_sub(min_l)) as f32 * 255.0 / span_f).round();
+            p[0] = stretched.clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    let dyn_gray = DynamicImage::ImageLuma8(gray);
+    let prepared = if orig_w.min(orig_h) < 600 && orig_w.max(orig_h) <= 2048 {
+        dyn_gray.resize_exact(orig_w * 2, orig_h * 2, FilterType::CatmullRom)
+    } else {
+        dyn_gray
+    };
+
+    let mut buf = Cursor::new(Vec::new());
+    prepared
+        .write_to(&mut buf, ImageFormat::Png)
+        .map_err(|e| format!("Không mã hóa được ảnh tiền xử lý OCR: {}", e))?;
+    Ok(buf.into_inner())
 }
 
-fn extract_gemini_talents_from_response(val: &serde_json::Value) -> Result<Vec<String>, String> {
+fn collect_ocr_lines(raw_text: &str) -> Result<Vec<String>, String> {
     let mut collected = Vec::new();
     let mut seen = BTreeSet::new();
-    if let Some(cands) = val.get("candidates").and_then(|v| v.as_array()) {
-        for c in cands {
-            if let Some(ps) = c.pointer("/content/parts").and_then(|v| v.as_array()) {
-                for p in ps {
-                    if let Some(t) = p.get("text").and_then(|v| v.as_str()) {
-                        for name in super::comparator::parse_talent_lines(t) {
-                            let nk = super::normalize_talent_key(&name);
-                            if !nk.is_empty() && seen.insert(nk) {
-                                collected.push(name);
-                            }
-                        }
-                    }
-                }
-            }
+    for name in super::comparator::parse_talent_lines(raw_text) {
+        let nk = super::normalize_talent_key(&name);
+        if !nk.is_empty() && seen.insert(nk) {
+            collected.push(name);
         }
     }
     if collected.is_empty() {
-        if let Some(block_reason) = val
-            .pointer("/promptFeedback/blockReason")
-            .and_then(|v| v.as_str())
-        {
-            return Err(format!(
-                "Gemini chặn yêu cầu quét ảnh ({}) — thử cắt lại vùng chỉ chứa danh sách talent.",
-                block_reason
-            ));
-        }
-        if let Some(finish_reason) = val
-            .pointer("/candidates/0/finishReason")
-            .and_then(|v| v.as_str())
-            .filter(|r| !matches!(*r, "STOP" | "FINISH_REASON_UNSPECIFIED"))
-        {
-            return Err(format!(
-                "Gemini không hoàn tất đọc ảnh ({}) — thử ảnh rõ hơn hoặc ít ảnh hơn mỗi lần quét.",
-                finish_reason
-            ));
-        }
-        return Err("Gemini không đọc được tên talent nào từ ảnh — thử ảnh nét hơn hoặc nhập text tay.".to_string());
+        return Err(
+            "Windows OCR không đọc được tên talent nào từ ảnh — thử cắt sát vùng tên talent hoặc nhập text tay."
+                .to_string(),
+        );
     }
     Ok(collected)
 }
 
-pub fn spawn_gemini_ocr_thread(
-    api_key: String,
-    model: String,
-    images_png: Vec<Vec<u8>>,
-) -> Receiver<Result<Vec<String>, String>> {
+pub fn spawn_local_ocr_thread(images_png: Vec<Vec<u8>>) -> Receiver<Result<Vec<String>, String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let res = run_gemini_ocr(&api_key, &model, &images_png);
+        let res = run_windows_ocr(&images_png);
         let _ = tx.send(res);
     });
     rx
 }
 
-fn run_gemini_ocr(
-    api_key: &str,
-    model: &str,
-    images_png: &[Vec<u8>],
-) -> Result<Vec<String>, String> {
-    validate_ocr_request(api_key, images_png)?;
-    let key = api_key.trim();
-    let effective_model = {
-        let m = model.trim();
-        if m.is_empty() {
-            super::DEFAULT_GEMINI_MODEL
-        } else {
-            m
+#[cfg(windows)]
+struct TempFileGuard(Vec<PathBuf>);
+
+#[cfg(windows)]
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            let _ = std::fs::remove_file(p);
         }
-    };
-
-    let mut parts: Vec<serde_json::Value> = vec![serde_json::json!({
-        "text": "Extract every Deepwoken talent name visible in these screenshot(s). \
-                 Return ONLY the talent names, one per line, with no numbering, no headers, \
-                 no categories, no markdown, and no duplicates."
-    })];
-
-    let b64 = base64::engine::general_purpose::STANDARD;
-    for png in images_png {
-        parts.push(serde_json::json!({
-            "inlineData": {
-                "mimeType": "image/png",
-                "data": b64.encode(png)
-            }
-        }));
     }
+}
 
-    let body = serde_json::json!({
-        "contents": [{ "parts": parts }],
-        "generationConfig": { "temperature": 0.0 }
-    });
+#[cfg(windows)]
+const WINDOWS_OCR_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+[void][Windows.Storage.FileAccessMode,Windows.Storage,ContentType=WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]
+[void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+[void][Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+[void][Windows.Graphics.Imaging.BitmapPixelFormat,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+[void][Windows.Media.Ocr.OcrEngine,Windows.Media.Ocr,ContentType=WindowsRuntime]
+[void][Windows.Media.Ocr.OcrResult,Windows.Media.Ocr,ContentType=WindowsRuntime]
+[void][Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]
 
-    let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
-        effective_model
-    );
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(45))
-        .build();
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
+function Await($WinRtTask, $ResultType) {
+    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    $netTask.Wait(-1) | Out-Null
+    $netTask.Result
+}
 
-    let payload = serde_json::to_string(&body)
-        .map_err(|e| format!("Không serialize được request Gemini: {}", e))?;
+$engine = $null
+try {
+    $enLang = [Windows.Globalization.Language]::new('en-US')
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($enLang)
+} catch {}
+if ($null -eq $engine) {
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+}
+if ($null -eq $engine) {
+    [Console]::Error.WriteLine('NO_OCR_LANGUAGE')
+    exit 3
+}
 
-    let resp = agent
-        .post(&url)
-        .set("x-goog-api-key", key)
-        .set("Content-Type", "application/json")
-        .send_string(&payload)
-        .map_err(|e| match e {
-            ureq::Error::Status(code, r) => {
-                let snippet = r.into_string().unwrap_or_default();
-                format_gemini_http_error(code, &snippet, effective_model, key)
+$pathsJson = $env:ZETA_OCR_PATHS_JSON
+if ([string]::IsNullOrWhiteSpace($pathsJson)) {
+    exit 0
+}
+$paths = ConvertFrom-Json $pathsJson
+if ($paths -is [string]) { $paths = @($paths) }
+foreach ($p in $paths) {
+    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+    $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    try {
+        $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $sbmp = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        try {
+            if ($sbmp.BitmapPixelFormat -ne [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8) {
+                $conv = [Windows.Graphics.Imaging.SoftwareBitmap]::Convert($sbmp, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8)
+                $sbmp.Dispose()
+                $sbmp = $conv
             }
-            ureq::Error::Transport(t) => {
-                let safe = redact_secret(&t.to_string(), key);
-                if safe.to_ascii_lowercase().contains("timed out")
-                    || safe.to_ascii_lowercase().contains("timeout")
-                {
-                    format!("Hết thời gian chờ phản hồi từ Gemini API (45s): {}", safe)
-                } else {
-                    format!("Lỗi kết nối Gemini API (kiểm tra mạng/firewall): {}", safe)
+            $result = Await ($engine.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
+            foreach ($line in $result.Lines) {
+                if (-not [string]::IsNullOrWhiteSpace($line.Text)) {
+                    [Console]::Out.WriteLine($line.Text)
                 }
             }
-        })?;
+        } finally {
+            $sbmp.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+"#;
 
-    let text = resp
-        .into_string()
-        .map_err(|e| format!("Không đọc được phản hồi Gemini: {}", redact_secret(&e.to_string(), key)))?;
-    let val: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| format!("Không parse được phản hồi Gemini (JSON không hợp lệ): {}", redact_secret(&e.to_string(), key)))?;
+#[cfg(windows)]
+fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
+    if images_png.is_empty() {
+        return Err("Chưa có ảnh nào để quét — dán ảnh Ctrl+V, kéo thả hoặc chọn file ảnh trước.".to_string());
+    }
 
-    extract_gemini_talents_from_response(&val)
+    let pid = std::process::id();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_dir = std::env::temp_dir();
+    let mut guard = TempFileGuard(Vec::with_capacity(images_png.len()));
+
+    for (idx, png) in images_png.iter().enumerate() {
+        let processed = preprocess_for_ocr(png)?;
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = temp_dir.join(format!("zeta_ocr_{}_{}_{}_{}.png", pid, stamp, seq, idx));
+        std::fs::write(&path, processed)
+            .map_err(|e| format!("Không ghi được file ảnh tạm để chạy OCR: {}", e))?;
+        guard.0.push(path);
+    }
+
+    let paths_str: Vec<String> = guard
+        .0
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let paths_json = serde_json::to_string(&paths_str)
+        .map_err(|e| format!("Không serialize được danh sách ảnh OCR: {}", e))?;
+
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            WINDOWS_OCR_SCRIPT,
+        ])
+        .env("ZETA_OCR_PATHS_JSON", paths_json)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Không khởi chạy được Windows OCR (PowerShell): {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(3) || stderr.contains("NO_OCR_LANGUAGE") {
+            return Err(
+                "Windows chưa cài gói ngôn ngữ OCR (English US). Mở Settings → Time & Language → Language & region → Add a language (English United States, bật OCR), hoặc nhập text tay."
+                    .to_string(),
+            );
+        }
+        let short: String = stderr
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(180)
+            .collect();
+        return Err(if short.is_empty() {
+            "Windows OCR gặp lỗi khi xử lý ảnh — thử cắt nhỏ vùng danh sách talent hoặc nhập text tay.".to_string()
+        } else {
+            format!("Windows OCR gặp lỗi: {}", short)
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    collect_ocr_lines(&stdout)
+}
+
+#[cfg(not(windows))]
+fn run_windows_ocr(images_png: &[Vec<u8>]) -> Result<Vec<String>, String> {
+    if images_png.is_empty() {
+        return Err("Chưa có ảnh nào để quét.".to_string());
+    }
+    let _ = preprocess_for_ocr(&images_png[0])?;
+    Err("OCR offline hiện chỉ hỗ trợ Windows (Windows.Media.Ocr) — vui lòng nhập text tay.".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn validate_ocr_request_rejects_empty_key_and_images() {
-        let img = vec![vec![1, 2, 3]];
-        assert!(validate_ocr_request("   ", &img).is_err());
-        assert!(validate_ocr_request("test-key", &[]).is_err());
-        assert!(validate_ocr_request("test-key", &img).is_ok());
+    fn encode_png_for_test(img: DynamicImage) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        img.write_to(&mut buf, ImageFormat::Png).expect("encode test png");
+        buf.into_inner()
     }
 
     #[test]
-    fn format_gemini_http_error_redacts_key_and_maps_status_codes() {
-        let secret = "FAKE_SECRET_KEY_12345";
-        let body = format!(r#"{{"error":{{"code":400,"message":"Invalid key {}"}}}}"#, secret);
-        let msg400 = format_gemini_http_error(400, &body, "gemini-2.5-flash", secret);
-        assert!(msg400.contains("HTTP 400"));
-        assert!(msg400.contains("[REDACTED]"));
-        assert!(!msg400.contains(secret));
+    fn preprocess_for_ocr_inverts_dark_keeps_bright_and_upscales_small() {
+        // Dark image with light text block -> inverted to light bg with dark text, upscaled 2x.
+        let mut dark = image::GrayImage::from_pixel(300, 150, image::Luma([25]));
+        for y in 10..18 {
+            for x in 10..18 {
+                dark.put_pixel(x, y, image::Luma([235]));
+            }
+        }
+        let dark_out = preprocess_for_ocr(&encode_png_for_test(DynamicImage::ImageLuma8(dark)))
+            .expect("preprocess dark");
+        let dec_dark = image::load_from_memory(&dark_out)
+            .expect("decode dark")
+            .into_luma8();
+        assert_eq!((dec_dark.width(), dec_dark.height()), (600, 300));
+        assert!(dec_dark.get_pixel(300, 150)[0] > 200);
+        assert!(dec_dark.get_pixel(28, 28)[0] < 40);
 
-        let msg401 = format_gemini_http_error(401, secret, "gemini-2.5-flash", secret);
-        assert!(msg401.contains("401"));
-        assert!(!msg401.contains(secret));
+        // Bright image with dark text block -> stays light bg with dark text, not upscaled (>= 600px min side).
+        let mut bright = image::GrayImage::from_pixel(700, 620, image::Luma([240]));
+        for y in 50..58 {
+            for x in 50..58 {
+                bright.put_pixel(x, y, image::Luma([20]));
+            }
+        }
+        let bright_out = preprocess_for_ocr(&encode_png_for_test(DynamicImage::ImageLuma8(bright)))
+            .expect("preprocess bright");
+        let dec_bright = image::load_from_memory(&bright_out)
+            .expect("decode bright")
+            .into_luma8();
+        assert_eq!((dec_bright.width(), dec_bright.height()), (700, 620));
+        assert!(dec_bright.get_pixel(350, 310)[0] > 200);
+        assert!(dec_bright.get_pixel(54, 54)[0] < 40);
 
-        let msg404 = format_gemini_http_error(404, "", "missing-model", secret);
-        assert!(msg404.contains("missing-model"));
-        assert!(msg404.contains("404"));
-
-        let msg429 = format_gemini_http_error(429, "", "gemini-2.5-flash", secret);
-        assert!(msg429.contains("429"));
-
-        let msg503 = format_gemini_http_error(503, "", "gemini-2.5-flash", secret);
-        assert!(msg503.contains("503"));
+        // Flat dark solid image -> inverted cleanly without division-by-zero blowup.
+        let flat_dark = image::GrayImage::from_pixel(100, 80, image::Luma([30]));
+        let flat_out = preprocess_for_ocr(&encode_png_for_test(DynamicImage::ImageLuma8(flat_dark)))
+            .expect("preprocess flat dark");
+        let dec_flat = image::load_from_memory(&flat_out)
+            .expect("decode flat dark")
+            .into_luma8();
+        assert_eq!((dec_flat.width(), dec_flat.height()), (200, 160));
+        assert_eq!(dec_flat.get_pixel(100, 80)[0], 225);
     }
 
     #[test]
-    fn extract_gemini_talents_parses_artifacts_dedupes_and_reports_block_reason() {
-        let ok_val = serde_json::json!({
-            "candidates": [{
-                "content": {
-                    "parts": [{
-                        "text": "1. Ghost [Advanced] | Exoskeleton (Rare)\n- [ ] ghost!\nReinforced Armor - Advanced"
-                    }]
-                }
-            }]
-        });
-        let talents = extract_gemini_talents_from_response(&ok_val).expect("parsed talents");
-        assert_eq!(talents, vec!["Ghost", "Exoskeleton", "Reinforced Armor"]);
-
-        let blocked = serde_json::json!({
-            "promptFeedback": { "blockReason": "SAFETY" },
-            "candidates": []
-        });
-        let err = extract_gemini_talents_from_response(&blocked).unwrap_err();
-        assert!(err.contains("SAFETY"));
-
-        let truncated = serde_json::json!({
-            "candidates": [{ "finishReason": "MAX_TOKENS", "content": { "parts": [] } }]
-        });
-        let err2 = extract_gemini_talents_from_response(&truncated).unwrap_err();
-        assert!(err2.contains("MAX_TOKENS"));
+    fn collect_ocr_lines_parses_artifacts_dedupes_and_rejects_empty() {
+        let parsed = collect_ocr_lines("1. Ghost [Advanced] | Exoskeleton (Rare)\n- [ ] ghost!\nReinforced Armor - Advanced")
+            .expect("parsed ocr lines");
+        assert_eq!(parsed, vec!["Ghost", "Exoskeleton", "Reinforced Armor"]);
+        assert!(collect_ocr_lines("   \n[Rare]\n").is_err());
     }
 
     #[test]

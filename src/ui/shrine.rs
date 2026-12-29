@@ -4,7 +4,7 @@ use crate::shrine::{
         compare_talents, dedupe_scanned_talents, format_checklist, format_missing_only,
         parse_talent_lines, stat_drop_summary, ShrineComparison, TalentEntry,
     },
-    normalize_talent_key, ocr, GEMINI_MODEL_OPTIONS,
+    normalize_talent_key, ocr,
 };
 use crate::theme::{show_double_border_card, wiki_divider};
 use crate::ui::flat_btn;
@@ -66,7 +66,6 @@ pub struct ShrineUiState {
     pub ocr_error: Option<String>,
     pub manual_text: String,
     pub show_ai_settings: bool,
-    pub show_api_key: bool,
     pub zoom_image_idx: Option<usize>,
     zoom_tex_cache: Option<(usize, usize, egui::TextureHandle)>,
     next_thumb_id: u64,
@@ -227,7 +226,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                     );
 
                     // 2) OCR & MANUAL FALLBACK INPUT
-                    section_heading(ui, "QUÉT ẢNH TALENT (GEMINI VISION / NHẬP TAY)", &tp);
+                    section_heading(ui, "QUÉT ẢNH TALENT (OCR OFFLINE / NHẬP TAY)", &tp);
                     draw_ocr_and_input_card(
                         app,
                         ui,
@@ -475,19 +474,14 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
             .map(|p| p.full_png.clone())
             .collect();
         if imgs.is_empty() {
-            app.shrine_ui.ocr_error =
-                Some("Chưa có ảnh — bấm \"Chọn ảnh...\", kéo thả ảnh hoặc dán Ctrl+V trước.".to_string());
-        } else if app.shrine_cfg.gemini_api_key.trim().is_empty() {
-            app.shrine_ui.show_ai_settings = true;
-            app.shrine_ui.ocr_error = Some("Hãy nhập Gemini API Key bên dưới để quét ảnh.".to_string());
+            app.shrine_ui.ocr_error = Some(
+                "Chưa có ảnh — bấm \"Chọn ảnh...\", kéo thả ảnh hoặc dán Ctrl+V trước."
+                    .to_string(),
+            );
         } else {
             app.shrine_ui.ocr_error = None;
             app.shrine_ui.ocr_loading = true;
-            app.shrine_ui.ocr_rx = Some(ocr::spawn_gemini_ocr_thread(
-                app.shrine_cfg.gemini_api_key.clone(),
-                app.shrine_cfg.effective_model().to_string(),
-                imgs,
-            ));
+            app.shrine_ui.ocr_rx = Some(ocr::spawn_local_ocr_thread(imgs));
         }
     }
     draw_zoom_preview_window(app, ui.ctx(), &tp);
@@ -756,11 +750,10 @@ fn draw_ocr_and_input_card(
         let gap = 14.0;
         let col_w = if wide { (ui.available_width() - gap) * 0.5 } else { ui.available_width() };
 
-        let has_api_key = !app.shrine_cfg.gemini_api_key.trim().is_empty();
         let has_imgs = !app.shrine_ui.pending_images.is_empty();
         let busy_img = app.shrine_ui.img_loading;
 
-        let mut draw_left = |app: &mut BalancerApp, ui: &mut egui::Ui, toast_msg: &mut Option<String>| {
+        let mut draw_left = |app: &mut BalancerApp, ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
@@ -814,7 +807,7 @@ fn draw_ocr_and_input_card(
                 let scan_lbl = if app.shrine_ui.ocr_loading {
                     "Đang quét..."
                 } else {
-                    "Quét Gemini AI"
+                    "Quét ảnh (OCR)"
                 };
                 let scan_btn = if can_scan {
                     flat_btn(
@@ -832,7 +825,7 @@ fn draw_ocr_and_input_card(
                     )
                 };
                 let scan_disabled_tip = if app.shrine_ui.ocr_loading {
-                    "Đang gửi ảnh lên Gemini Vision, vui lòng chờ..."
+                    "Đang quét OCR offline trên máy, vui lòng chờ..."
                 } else if busy_img {
                     "Đang tải ảnh vào hàng chờ..."
                 } else {
@@ -841,47 +834,34 @@ fn draw_ocr_and_input_card(
                 if ui
                     .add_enabled(can_scan, scan_btn)
                     .on_disabled_hover_text(scan_disabled_tip)
-                    .on_hover_text(if has_api_key {
-                        "Quét toàn bộ ảnh trong hàng chờ bằng Gemini Vision"
-                    } else {
-                        "Cần nhập Gemini API Key trước (bấm để mở Cài đặt AI)"
-                    })
+                    .on_hover_text("Quét toàn bộ ảnh trong hàng chờ bằng Windows OCR offline")
                     .clicked()
                 {
                     *trigger_ocr = true;
                 }
 
-                let ai_btn = if !has_api_key {
-                    flat_btn(
-                        rt_bold("Cài đặt AI • Chưa có Key", 10.5, tp.accent_warn),
-                        tp.bg_warn,
-                        tp.accent_warn.linear_multiply(0.65),
-                        tp.rounding,
-                    )
+                let opt_lbl = if app.shrine_ui.show_ai_settings {
+                    "Tùy chọn OCR (-)"
                 } else {
-                    let ai_lbl = if app.shrine_ui.show_ai_settings {
-                        "Cài đặt AI (-)"
-                    } else {
-                        "Cài đặt AI (+)"
-                    };
-                    flat_btn(
-                        rt_bold(ai_lbl, 10.5, tp.text_main),
-                        if app.shrine_ui.show_ai_settings {
-                            tp.accent_soft
-                        } else {
-                            tp.bg_input
-                        },
-                        if app.shrine_ui.show_ai_settings {
-                            tp.border_outer
-                        } else {
-                            tp.border_inner
-                        },
-                        tp.rounding,
-                    )
+                    "Tùy chọn OCR (+)"
                 };
+                let opt_btn = flat_btn(
+                    rt_bold(opt_lbl, 10.5, tp.text_main),
+                    if app.shrine_ui.show_ai_settings {
+                        tp.accent_soft
+                    } else {
+                        tp.bg_input
+                    },
+                    if app.shrine_ui.show_ai_settings {
+                        tp.border_outer
+                    } else {
+                        tp.border_inner
+                    },
+                    tp.rounding,
+                );
                 if ui
-                    .add(ai_btn)
-                    .on_hover_text("Cấu hình Gemini API Key, model và ngưỡng fuzzy match")
+                    .add(opt_btn)
+                    .on_hover_text("Tùy chọn lọc danh mục và ngưỡng fuzzy match cho OCR offline")
                     .clicked()
                 {
                     app.shrine_ui.show_ai_settings = !app.shrine_ui.show_ai_settings;
@@ -892,7 +872,7 @@ fn draw_ocr_and_input_card(
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(
-                        RichText::new("Đang gọi Gemini Vision đọc tên Talent...")
+                        RichText::new("Đang quét OCR offline trên máy...")
                             .size(10.5)
                             .color(tp.text_muted),
                     );
@@ -909,8 +889,7 @@ fn draw_ocr_and_input_card(
                         ui.set_width(ui.available_width());
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            let btn_reserve = if !has_api_key { 126.0 } else { 28.0 };
-                            let msg_w = (ui.available_width() - btn_reserve).max(90.0);
+                            let msg_w = (ui.available_width() - 28.0).max(90.0);
                             ui.allocate_ui_with_layout(
                                 Vec2::new(msg_w, 0.0),
                                 Layout::top_down(Align::Min),
@@ -925,7 +904,6 @@ fn draw_ocr_and_input_card(
                                 },
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
                                 if ui
                                     .add(flat_btn(
                                         rt_bold("×", 10.5, tp.accent_neg),
@@ -938,18 +916,6 @@ fn draw_ocr_and_input_card(
                                 {
                                     app.shrine_ui.ocr_error = None;
                                 }
-                                if !has_api_key
-                                    && ui
-                                        .add(flat_btn(
-                                            rt_bold("Mở cài đặt AI", 9.8, tp.accent_warn),
-                                            tp.bg_warn,
-                                            tp.accent_warn.linear_multiply(0.65),
-                                            tp.rounding,
-                                        ))
-                                        .clicked()
-                                {
-                                    app.shrine_ui.show_ai_settings = true;
-                                }
                             });
                         });
                     });
@@ -957,104 +923,27 @@ fn draw_ocr_and_input_card(
 
             if app.shrine_ui.show_ai_settings {
                 wiki_divider(ui, &tp);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    ui.label(RichText::new("Gemini Key:").size(10.5).color(tp.text_muted));
-                    let key_w = (ui.available_width() - 122.0).max(96.0);
-                    let resp = ui.add_sized(
-                        [key_w, 23.0],
-                        TextEdit::singleline(&mut app.shrine_cfg.gemini_api_key)
-                            .password(!app.shrine_ui.show_api_key)
-                            .hint_text("AIza... (lưu cục bộ tại %AppData%\\ZetaDeepwokenTool\\)"),
-                    );
-                    if resp.changed() {
-                        *cfg_changed = true;
-                        if !app.shrine_cfg.gemini_api_key.trim().is_empty() {
-                            app.shrine_ui.ocr_error = None;
-                        }
-                    }
-                    let vis_lbl = if app.shrine_ui.show_api_key { "Ẩn" } else { "Hiện" };
-                    if ui
-                        .add(flat_btn(
-                            RichText::new(vis_lbl).size(10.0).color(tp.text_main),
-                            tp.bg_input,
-                            tp.border_inner,
-                            tp.rounding,
-                        ))
-                        .on_hover_text("Hiện hoặc ẩn Gemini API Key")
-                        .clicked()
-                    {
-                        app.shrine_ui.show_api_key = !app.shrine_ui.show_api_key;
-                    }
-                    if ui
-                        .add(flat_btn(
-                            rt_bold("Dán key", 10.0, tp.accent_pos),
-                            tp.bg_pos,
-                            tp.accent_pos.linear_multiply(0.55),
-                            tp.rounding,
-                        ))
-                        .on_hover_text("Dán Gemini API Key từ Clipboard text")
-                        .clicked()
-                    {
-                        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                            Ok(txt) => {
-                                let trimmed = txt.trim();
-                                if trimmed.is_empty() {
-                                    *toast_msg = Some("Clipboard text đang trống.".to_string());
-                                } else {
-                                    app.shrine_cfg.gemini_api_key = trimmed.to_string();
-                                    app.shrine_ui.ocr_error = None;
-                                    *cfg_changed = true;
-                                    *toast_msg = Some(
-                                        "Đã dán và lưu cục bộ Gemini API Key.".to_string(),
-                                    );
-                                }
-                            }
-                            Err(_) => {
-                                *toast_msg =
-                                    Some("Không đọc được text từ Clipboard để dán key.".to_string());
-                            }
-                        }
-                    }
-                });
-                if !app.shrine_cfg.gemini_api_key.trim().is_empty() {
-                    ui.label(
-                        RichText::new("Đã cấu hình API Key (lưu cục bộ tại %AppData%\\ZetaDeepwokenTool\\).")
-                            .size(9.5)
-                            .color(tp.accent_pos),
-                    );
-                } else {
-                    ui.label(
-                        RichText::new("Lấy API Key miễn phí tại aistudio.google.com/apikey để quét ảnh bằng AI.")
-                            .size(9.5)
-                            .color(tp.accent_warn),
-                    );
-                }
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Model:").size(10.5).color(tp.text_muted));
-                    ComboBox::from_id_salt("shrine_gemini_model")
-                        .width(150.0)
-                        .selected_text(app.shrine_cfg.effective_model())
-                        .show_ui(ui, |ui| {
-                            for mname in GEMINI_MODEL_OPTIONS {
-                                if ui
-                                    .selectable_value(&mut app.shrine_cfg.gemini_model, (*mname).to_string(), *mname)
-                                    .changed()
-                                {
-                                    *cfg_changed = true;
-                                }
-                            }
-                        });
-                    if ui
-                        .checkbox(
-                            &mut app.shrine_cfg.filter_non_power,
-                            RichText::new("Lọc Origin/Aspect/Echo/Quest").size(10.0).color(tp.text_main),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "OCR chạy offline bằng Windows OCR — không cần API Key, không gửi ảnh ra ngoài.",
                         )
-                        .changed()
-                    {
-                        *cfg_changed = true;
-                    }
-                });
+                        .size(10.0)
+                        .color(tp.text_muted),
+                    )
+                    .wrap(),
+                );
+                if ui
+                    .checkbox(
+                        &mut app.shrine_cfg.filter_non_power,
+                        RichText::new("Lọc Origin/Aspect/Echo/Quest")
+                            .size(10.0)
+                            .color(tp.text_main),
+                    )
+                    .changed()
+                {
+                    *cfg_changed = true;
+                }
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Ngưỡng fuzzy:").size(10.5).color(tp.text_muted));
                     if ui
@@ -1123,7 +1012,7 @@ fn draw_ocr_and_input_card(
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
-                    draw_left(app, ui, toast_msg);
+                    draw_left(app, ui);
                 });
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
@@ -1131,7 +1020,7 @@ fn draw_ocr_and_input_card(
                 });
             });
         } else {
-            draw_left(app, ui, toast_msg);
+            draw_left(app, ui);
             wiki_divider(ui, &tp);
             draw_right(app, ui, toast_msg);
         }

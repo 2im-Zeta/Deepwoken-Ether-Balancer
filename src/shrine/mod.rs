@@ -9,14 +9,6 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 pub const APP_DATA_DIR_NAME: &str = "ZetaDeepwokenTool";
-const LEGACY_SHRINE_DIR_NAME: &str = "DeepwokenShrineChecker";
-pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
-pub const GEMINI_MODEL_OPTIONS: &[&str] = &[
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-3.8-flash",
-    "gemini-3.6-flash",
-];
 
 const TALENTS_EMBEDDED: &str = include_str!("../../data/talents.json");
 
@@ -35,8 +27,6 @@ pub struct TalentDef {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShrineConfig {
-    pub gemini_api_key: String,
-    pub gemini_model: String,
     pub filter_non_power: bool,
     pub fuzzy_threshold: f64,
 }
@@ -44,21 +34,8 @@ pub struct ShrineConfig {
 impl Default for ShrineConfig {
     fn default() -> Self {
         Self {
-            gemini_api_key: String::new(),
-            gemini_model: DEFAULT_GEMINI_MODEL.to_string(),
             filter_non_power: true,
             fuzzy_threshold: 0.78,
-        }
-    }
-}
-
-impl ShrineConfig {
-    pub fn effective_model(&self) -> &str {
-        let m = self.gemini_model.trim();
-        if m.is_empty() {
-            DEFAULT_GEMINI_MODEL
-        } else {
-            m
         }
     }
 }
@@ -188,14 +165,6 @@ pub fn shrine_data_dir() -> PathBuf {
     env::temp_dir().join(APP_DATA_DIR_NAME)
 }
 
-fn legacy_shrine_config_path() -> Option<PathBuf> {
-    let appdata = env::var("APPDATA").ok()?;
-    if appdata.trim().is_empty() {
-        return None;
-    }
-    Some(PathBuf::from(appdata).join(LEGACY_SHRINE_DIR_NAME).join("config.json"))
-}
-
 pub fn config_path() -> PathBuf {
     shrine_data_dir().join("shrine_config.json")
 }
@@ -209,13 +178,6 @@ pub fn load_config() -> ShrineConfig {
     if let Ok(raw) = fs::read_to_string(&p) {
         if let Ok(cfg) = serde_json::from_str::<ShrineConfig>(&raw) {
             return cfg;
-        }
-    }
-    if let Some(legacy) = legacy_shrine_config_path() {
-        if let Ok(raw) = fs::read_to_string(legacy) {
-            if let Ok(cfg) = serde_json::from_str::<ShrineConfig>(&raw) {
-                return cfg;
-            }
         }
     }
     ShrineConfig::default()

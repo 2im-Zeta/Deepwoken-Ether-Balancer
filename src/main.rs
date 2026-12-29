@@ -545,7 +545,7 @@ impl BalancerApp {
                             loaded_count, err_count
                         ));
                     } else if loaded_count > 0 {
-                        self.show_toast(format!("Đã thêm {} ảnh để quét AI", loaded_count));
+                        self.show_toast(format!("Đã thêm {} ảnh để quét OCR", loaded_count));
                     } else if err_count > 0 {
                         self.show_toast(format!("Không thể tải ảnh ({} lỗi)", err_count));
                     }
@@ -589,11 +589,11 @@ impl BalancerApp {
                 self.persist_shrine_progress();
                 if skipped > 0 {
                     self.show_toast(format!(
-                        "Đã quét Gemini AI: thêm {} talent mới (bỏ qua {} trùng)!",
+                        "Đã quét OCR offline: thêm {} talent mới (bỏ qua {} trùng)!",
                         added, skipped
                     ));
                 } else {
-                    self.show_toast(format!("Đã quét Gemini AI: thêm {} talent mới!", added));
+                    self.show_toast(format!("Đã quét OCR offline: thêm {} talent mới!", added));
                 }
             }
             Ok(Err(e)) => {
