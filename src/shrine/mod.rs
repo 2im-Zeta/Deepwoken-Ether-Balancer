@@ -101,11 +101,30 @@ pub fn build_storage_key(build_name: &str) -> String {
     }
 }
 
+pub fn is_unbounded_talent(name: &str, category: &str) -> bool {
+    if category.trim().eq_ignore_ascii_case("Boundless Potential") {
+        return true;
+    }
+    normalize_talent_key(name).ends_with(" unbounded")
+}
+
 pub fn is_non_power_talent(name: &str, category: &str) -> bool {
+    if is_unbounded_talent(name, category) {
+        return true;
+    }
     let cat = category.trim().to_ascii_lowercase();
     if matches!(
         cat.as_str(),
-        "origin" | "aspect" | "echo" | "quest" | "oath" | "flaw" | "boon" | "innate" | "resonance"
+        "origin"
+            | "aspect"
+            | "echo"
+            | "quest"
+            | "oath"
+            | "flaw"
+            | "boon"
+            | "innate"
+            | "resonance"
+            | "boundless potential"
     ) {
         return true;
     }

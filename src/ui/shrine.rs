@@ -1,8 +1,9 @@
 use crate::shrine::{
     self,
     comparator::{
-        compare_talents, dedupe_scanned_talents, format_checklist, format_missing_only,
-        parse_talent_lines, stat_drop_summary, ShrineComparison, TalentEntry,
+        classify_extra_group, compare_talents, dedupe_scanned_talents, format_checklist,
+        format_missing_only, parse_talent_lines, stat_drop_summary, ExtraGroup, ShrineComparison,
+        TalentEntry,
     },
     normalize_talent_key, ocr,
 };
@@ -75,6 +76,7 @@ pub struct ShrineUiState {
     pub search_query: String,
     pub show_scanned_manager: bool,
     pub quick_add_talent: String,
+    pub collapsed_extra_groups: std::collections::BTreeSet<u8>,
 }
 
 fn is_supported_image_path(path: &std::path::Path) -> bool {
@@ -226,8 +228,14 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
         cmp.post_shrine_obtainable.iter().filter(|e| matches_filter(e)).cloned().collect();
     let mut matched_filtered: Vec<TalentEntry> =
         cmp.matched.iter().filter(|e| matches_filter(e)).cloned().collect();
-    let mut extra_filtered: Vec<TalentEntry> =
-        cmp.extra_off_build.iter().filter(|e| matches_filter(e)).cloned().collect();
+    let mut extra_filtered: Vec<TalentEntry> = cmp
+        .extra_off_build
+        .iter()
+        .chain(cmp.extra_non_power.iter())
+        .filter(|e| matches_filter(e))
+        .cloned()
+        .collect();
+    let extra_total_count = cmp.extra_off_build.len() + cmp.extra_non_power.len();
     sort_entries(&mut pre_filtered, sort_mode);
     sort_entries(&mut post_filtered, sort_mode);
     sort_entries(&mut matched_filtered, sort_mode);
@@ -440,7 +448,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                     let list_max_h = (ui.available_height() - 68.0).max(200.0);
                     draw_extra_card(
                         &extra_filtered,
-                        cmp.extra_off_build.len(),
+                        extra_total_count,
+                        &mut app.shrine_ui.collapsed_extra_groups,
                         rail_w,
                         list_max_h,
                         true,
@@ -531,7 +540,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                 );
                                 draw_extra_card(
                                     &extra_filtered,
-                                    cmp.extra_off_build.len(),
+                                    extra_total_count,
+                                    &mut app.shrine_ui.collapsed_extra_groups,
                                     col_w,
                                     460.0,
                                     false,
@@ -579,7 +589,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                             );
                             draw_extra_card(
                                 &extra_filtered,
-                                cmp.extra_off_build.len(),
+                                extra_total_count,
+                                &mut app.shrine_ui.collapsed_extra_groups,
                                 max_w,
                                 460.0,
                                 false,
@@ -2308,9 +2319,35 @@ fn draw_matched_card(
     });
 }
 
+fn extra_group_style(group: ExtraGroup, tp: &theme::ThemePalette) -> (Color32, Color32) {
+    match group {
+        ExtraGroup::Power => (tp.accent_warn, tp.bg_warn),
+        ExtraGroup::Unbounded => {
+            let bg = if tp.is_light_cards {
+                Color32::from_rgb(236, 230, 248)
+            } else {
+                Color32::from_rgba_unmultiplied(139, 92, 246, 42)
+            };
+            (PURPLE_SHRINE, bg)
+        }
+        ExtraGroup::Equipment => {
+            let bg = if tp.is_light_cards {
+                Color32::from_rgb(217, 228, 238)
+            } else {
+                Color32::from_rgba_unmultiplied(47, 94, 133, 46)
+            };
+            (tp.accent_info, bg)
+        }
+        ExtraGroup::OathQuest => (tp.accent_pos, tp.bg_pos),
+        ExtraGroup::Background => (tp.text_muted, tp.bg_input),
+        ExtraGroup::Unknown => (tp.accent_neg, tp.bg_neg),
+    }
+}
+
 fn draw_extra_card(
     entries: &[TalentEntry],
     total_count: usize,
+    collapsed_groups: &mut std::collections::BTreeSet<u8>,
     card_w: f32,
     list_max_h: f32,
     wrap_names: bool,
@@ -2325,8 +2362,8 @@ fn draw_extra_card(
         ui.spacing_mut().item_spacing.y = 6.0;
         card_title_bar(
             ui,
-            "Lấy dư / Lệch build",
-            "Extra / Off-Build",
+            "Lấy dư / Phân loại",
+            "Off-Build & Non-Power",
             tp.accent_warn,
             tp.bg_warn,
             entries.len(),
@@ -2352,76 +2389,230 @@ fn draw_extra_card(
                 .show(ui, |ui| {
                     ui.set_width(scroll_w);
                     ui.set_max_width(scroll_w);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (idx, e) in entries.iter().enumerate() {
-                        if idx > 0 {
-                            wiki_divider(ui, &tp);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+
+                    for group in ExtraGroup::ALL {
+                        let items: Vec<&TalentEntry> = entries
+                            .iter()
+                            .filter(|e| classify_extra_group(e) == group)
+                            .collect();
+                        if items.is_empty() {
+                            continue;
                         }
-                        let mut child_hovered = false;
-                        let action_hint =
-                            Some("Talent này không nằm trong danh sách build đã import.");
-                        let row_bg = if idx % 2 == 1 {
-                            tp.bg_input
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let resp = Frame::none()
-                            .fill(row_bg)
-                            .inner_margin(Margin::symmetric(8.0, 5.5))
+                        let gid = group.id();
+                        let (accent, badge_bg) = extra_group_style(group, &tp);
+                        let is_collapsed = collapsed_groups.contains(&gid);
+
+                        // Collapsible section header bar
+                        let hdr_resp = Frame::none()
+                            .fill(badge_bg)
+                            .stroke(Stroke::new(1.0_f32, accent.linear_multiply(0.45)))
+                            .rounding(Rounding::same(tp.rounding))
+                            .inner_margin(Margin::symmetric(8.0, 4.5))
                             .show(ui, |ui| {
-                                let row_inner_w = (scroll_w - 16.0).max(120.0);
-                                ui.set_width(row_inner_w);
-                                ui.set_max_width(row_inner_w);
-                                let has_rarity =
-                                    !e.rarity.is_empty() && !e.rarity.eq_ignore_ascii_case("Common");
-                                if wrap_names {
-                                    ui.vertical(|ui| {
-                                        ui.spacing_mut().item_spacing.y = 2.5;
-                                        let name_resp = ui
-                                            .add(
-                                                egui::Label::new(rt_bold(&e.name, 11.2, tp.text_main))
-                                                    .wrap()
-                                                    .sense(Sense::hover()),
-                                            )
-                                            .on_hover_ui(|ui| {
-                                                show_talent_tooltip(
-                                                    ui,
-                                                    e,
-                                                    "Lấy dư / Off-Build",
-                                                    tp.accent_warn,
-                                                    action_hint,
-                                                    &tp,
-                                                );
-                                            });
-                                        if name_resp.hovered() {
-                                            child_hovered = true;
-                                        }
-                                        let sub_resp = ui
-                                            .add(
-                                                egui::Label::new(
-                                                    RichText::new(&e.reason)
-                                                        .size(9.5)
-                                                        .color(tp.text_muted),
+                                let hdr_w = (scroll_w - 16.0).max(120.0);
+                                ui.set_width(hdr_w);
+                                ui.set_max_width(hdr_w);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    paint_chevron(ui, !is_collapsed, accent);
+                                    ui.label(rt_bold(group.label(), 10.2, accent));
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(rt_bold(format!("{}", items.len()), 10.0, accent));
+                                    });
+                                });
+                            })
+                            .response;
+                        let hdr_click = ui
+                            .interact(
+                                hdr_resp.rect,
+                                ui.id().with(("extra_grp_hdr", gid)),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(format!(
+                                "{} — bấm để {} nhóm",
+                                group.reason(),
+                                if is_collapsed { "mở" } else { "thu gọn" }
+                            ));
+                        if hdr_click.clicked() {
+                            if is_collapsed {
+                                collapsed_groups.remove(&gid);
+                            } else {
+                                collapsed_groups.insert(gid);
+                            }
+                        }
+
+                        if is_collapsed {
+                            continue;
+                        }
+
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let sec_badge = group.label();
+                        for (idx, e) in items.iter().enumerate() {
+                            if idx > 0 {
+                                wiki_divider(ui, &tp);
+                            }
+                            let mut child_hovered = false;
+                            let action_hint = Some(group.reason());
+                            let row_bg = if idx % 2 == 1 {
+                                tp.bg_input
+                            } else {
+                                Color32::TRANSPARENT
+                            };
+                            let resp = Frame::none()
+                                .fill(row_bg)
+                                .inner_margin(Margin::symmetric(8.0, 5.0))
+                                .show(ui, |ui| {
+                                    let row_inner_w = (scroll_w - 16.0).max(120.0);
+                                    ui.set_width(row_inner_w);
+                                    ui.set_max_width(row_inner_w);
+                                    let has_rarity = !e.rarity.is_empty()
+                                        && !e.rarity.eq_ignore_ascii_case("Common");
+                                    if wrap_names {
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            let name_resp = ui
+                                                .add(
+                                                    egui::Label::new(rt_bold(&e.name, 11.2, tp.text_main))
+                                                        .wrap()
+                                                        .sense(Sense::hover()),
                                                 )
-                                                .wrap()
-                                                .sense(Sense::hover()),
-                                            )
-                                            .on_hover_ui(|ui| {
-                                                show_talent_tooltip(
-                                                    ui,
-                                                    e,
-                                                    "Lấy dư / Off-Build",
-                                                    tp.accent_warn,
-                                                    action_hint,
-                                                    &tp,
-                                                );
-                                            });
-                                        if sub_resp.hovered() {
-                                            child_hovered = true;
-                                        }
-                                        if has_rarity || !e.category.is_empty() {
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                                .on_hover_ui(|ui| {
+                                                    show_talent_tooltip(
+                                                        ui,
+                                                        e,
+                                                        sec_badge,
+                                                        accent,
+                                                        action_hint,
+                                                        &tp,
+                                                    );
+                                                });
+                                            if name_resp.hovered() {
+                                                child_hovered = true;
+                                            }
+                                            if has_rarity || !e.category.is_empty() {
+                                                ui.horizontal_wrapped(|ui| {
+                                                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                                    if has_rarity {
+                                                        let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
+                                                        let tr = mini_tag(
+                                                            ui,
+                                                            &e.rarity,
+                                                            rfg,
+                                                            rbg,
+                                                            rfg.linear_multiply(0.45),
+                                                            tp.rounding,
+                                                        )
+                                                        .on_hover_ui(|ui| {
+                                                            show_talent_tooltip(
+                                                                ui,
+                                                                e,
+                                                                sec_badge,
+                                                                accent,
+                                                                action_hint,
+                                                                &tp,
+                                                            );
+                                                        });
+                                                        if tr.hovered() {
+                                                            child_hovered = true;
+                                                        }
+                                                    }
+                                                    if !e.category.is_empty() {
+                                                        let tr = mini_tag(
+                                                            ui,
+                                                            &e.category,
+                                                            tp.text_muted,
+                                                            tp.bg_input,
+                                                            tp.divider,
+                                                            tp.rounding,
+                                                        )
+                                                        .on_hover_ui(|ui| {
+                                                            show_talent_tooltip(
+                                                                ui,
+                                                                e,
+                                                                sec_badge,
+                                                                accent,
+                                                                action_hint,
+                                                                &tp,
+                                                            );
+                                                        });
+                                                        if tr.hovered() {
+                                                            child_hovered = true;
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        });
+                                    } else {
+                                        ui.horizontal(|ui| {
+                                            let row_avail = row_inner_w;
+                                            let cat_w = if e.category.is_empty() {
+                                                0.0
+                                            } else {
+                                                (e.category.len() as f32 * 5.6 + 16.0).clamp(52.0, 112.0)
+                                            };
+                                            let rar_w = if has_rarity {
+                                                (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
+                                            } else {
+                                                0.0
+                                            };
+                                            let tags_reserve = cat_w
+                                                + rar_w
+                                                + if cat_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
+                                            let name_col_w = (row_avail - tags_reserve - 10.0).max(80.0);
+                                            ui.allocate_ui_with_layout(
+                                                Vec2::new(name_col_w, 24.0),
+                                                Layout::top_down(Align::Min),
+                                                |ui| {
+                                                    ui.set_width(name_col_w);
+                                                    ui.set_max_width(name_col_w);
+                                                    let name_resp = ui
+                                                        .add(
+                                                            egui::Label::new(rt_bold(&e.name, 11.2, tp.text_main))
+                                                                .truncate()
+                                                                .sense(Sense::hover()),
+                                                        )
+                                                        .on_hover_ui(|ui| {
+                                                            show_talent_tooltip(
+                                                                ui,
+                                                                e,
+                                                                sec_badge,
+                                                                accent,
+                                                                action_hint,
+                                                                &tp,
+                                                            );
+                                                        });
+                                                    if name_resp.hovered() {
+                                                        child_hovered = true;
+                                                    }
+                                                },
+                                            );
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                if !e.category.is_empty() {
+                                                    let tr = mini_tag(
+                                                        ui,
+                                                        &e.category,
+                                                        tp.text_muted,
+                                                        tp.bg_input,
+                                                        tp.divider,
+                                                        tp.rounding,
+                                                    )
+                                                    .on_hover_ui(|ui| {
+                                                        show_talent_tooltip(
+                                                            ui,
+                                                            e,
+                                                            sec_badge,
+                                                            accent,
+                                                            action_hint,
+                                                            &tp,
+                                                        );
+                                                    });
+                                                    if tr.hovered() {
+                                                        child_hovered = true;
+                                                    }
+                                                }
                                                 if has_rarity {
                                                     let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
                                                     let tr = mini_tag(
@@ -2436,31 +2627,8 @@ fn draw_extra_card(
                                                         show_talent_tooltip(
                                                             ui,
                                                             e,
-                                                            "Lấy dư / Off-Build",
-                                                            tp.accent_warn,
-                                                            action_hint,
-                                                            &tp,
-                                                        );
-                                                    });
-                                                    if tr.hovered() {
-                                                        child_hovered = true;
-                                                    }
-                                                }
-                                                if !e.category.is_empty() {
-                                                    let tr = mini_tag(
-                                                        ui,
-                                                        &e.category,
-                                                        tp.text_muted,
-                                                        tp.bg_input,
-                                                        tp.divider,
-                                                        tp.rounding,
-                                                    )
-                                                    .on_hover_ui(|ui| {
-                                                        show_talent_tooltip(
-                                                            ui,
-                                                            e,
-                                                            "Lấy dư / Off-Build",
-                                                            tp.accent_warn,
+                                                            sec_badge,
+                                                            accent,
                                                             action_hint,
                                                             &tp,
                                                         );
@@ -2470,147 +2638,30 @@ fn draw_extra_card(
                                                     }
                                                 }
                                             });
-                                        }
-                                    });
-                                } else {
-                                    ui.horizontal(|ui| {
-                                        let row_avail = row_inner_w;
-                                        let cat_w = if e.category.is_empty() {
-                                            0.0
-                                        } else {
-                                            (e.category.len() as f32 * 5.6 + 16.0).clamp(52.0, 112.0)
-                                        };
-                                        let rar_w = if has_rarity {
-                                            (e.rarity.len() as f32 * 5.8 + 16.0).clamp(48.0, 74.0)
-                                        } else {
-                                            0.0
-                                        };
-                                        let tags_reserve = cat_w
-                                            + rar_w
-                                            + if cat_w > 0.0 && rar_w > 0.0 { 8.0 } else { 0.0 };
-                                        let name_col_w = (row_avail - tags_reserve - 10.0).max(80.0);
-                                        ui.allocate_ui_with_layout(
-                                            Vec2::new(name_col_w, 28.0),
-                                            Layout::top_down(Align::Min),
-                                            |ui| {
-                                                ui.set_width(name_col_w);
-                                                ui.set_max_width(name_col_w);
-                                                ui.spacing_mut().item_spacing.y = 1.0;
-                                                let name_resp = ui
-                                                    .add(
-                                                        egui::Label::new(rt_bold(&e.name, 11.5, tp.text_main))
-                                                            .truncate()
-                                                            .sense(Sense::hover()),
-                                                    )
-                                                    .on_hover_ui(|ui| {
-                                                        show_talent_tooltip(
-                                                            ui,
-                                                            e,
-                                                            "Lấy dư / Off-Build",
-                                                            tp.accent_warn,
-                                                            action_hint,
-                                                            &tp,
-                                                        );
-                                                    });
-                                                if name_resp.hovered() {
-                                                    child_hovered = true;
-                                                }
-                                                let sub_resp = ui
-                                                    .add(
-                                                        egui::Label::new(
-                                                            RichText::new(&e.reason)
-                                                                .size(9.5)
-                                                                .color(tp.text_muted),
-                                                        )
-                                                        .truncate()
-                                                        .sense(Sense::hover()),
-                                                    )
-                                                    .on_hover_ui(|ui| {
-                                                        show_talent_tooltip(
-                                                            ui,
-                                                            e,
-                                                            "Lấy dư / Off-Build",
-                                                            tp.accent_warn,
-                                                            action_hint,
-                                                            &tp,
-                                                        );
-                                                    });
-                                                if sub_resp.hovered() {
-                                                    child_hovered = true;
-                                                }
-                                            },
-                                        );
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            ui.spacing_mut().item_spacing.x = 4.0;
-                                            if !e.category.is_empty() {
-                                                let tr = mini_tag(
-                                                    ui,
-                                                    &e.category,
-                                                    tp.text_muted,
-                                                    tp.bg_input,
-                                                    tp.divider,
-                                                    tp.rounding,
-                                                )
-                                                .on_hover_ui(|ui| {
-                                                    show_talent_tooltip(
-                                                        ui,
-                                                        e,
-                                                        "Lấy dư / Off-Build",
-                                                        tp.accent_warn,
-                                                        action_hint,
-                                                        &tp,
-                                                    );
-                                                });
-                                                if tr.hovered() {
-                                                    child_hovered = true;
-                                                }
-                                            }
-                                            if has_rarity {
-                                                let (rfg, rbg) = rarity_colors(&e.rarity, &tp);
-                                                let tr = mini_tag(
-                                                    ui,
-                                                    &e.rarity,
-                                                    rfg,
-                                                    rbg,
-                                                    rfg.linear_multiply(0.45),
-                                                    tp.rounding,
-                                                )
-                                                .on_hover_ui(|ui| {
-                                                    show_talent_tooltip(
-                                                        ui,
-                                                        e,
-                                                        "Lấy dư / Off-Build",
-                                                        tp.accent_warn,
-                                                        action_hint,
-                                                        &tp,
-                                                    );
-                                                });
-                                                if tr.hovered() {
-                                                    child_hovered = true;
-                                                }
-                                            }
                                         });
-                                    });
-                                }
-                            });
-                        let r = resp.response.rect;
-                        ui.painter().rect_filled(
-                            Rect::from_min_max(r.left_top(), Pos2::new(r.left() + 3.0, r.bottom())),
-                            Rounding::ZERO,
-                            tp.accent_warn,
-                        );
-                        if !child_hovered {
-                            resp.response.on_hover_ui(|ui| {
-                                show_talent_tooltip(
-                                    ui,
-                                    e,
-                                    "Lấy dư / Off-Build",
-                                    tp.accent_warn,
-                                    action_hint,
-                                    &tp,
-                                );
-                            });
+                                    }
+                                });
+                            let r = resp.response.rect;
+                            ui.painter().rect_filled(
+                                Rect::from_min_max(r.left_top(), Pos2::new(r.left() + 3.0, r.bottom())),
+                                Rounding::ZERO,
+                                accent,
+                            );
+                            if !child_hovered {
+                                resp.response.on_hover_ui(|ui| {
+                                    show_talent_tooltip(
+                                        ui,
+                                        e,
+                                        sec_badge,
+                                        accent,
+                                        action_hint,
+                                        &tp,
+                                    );
+                                });
+                            }
                         }
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.add_space(4.0);
                     }
                 });
         }

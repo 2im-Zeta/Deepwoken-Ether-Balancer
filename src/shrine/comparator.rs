@@ -16,12 +16,99 @@ pub struct TalentEntry {
     pub match_score: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExtraGroup {
+    Power,
+    Unbounded,
+    Equipment,
+    OathQuest,
+    Background,
+    Unknown,
+}
+
+impl ExtraGroup {
+    pub const ALL: [ExtraGroup; 6] = [
+        ExtraGroup::Power,
+        ExtraGroup::Unbounded,
+        ExtraGroup::Equipment,
+        ExtraGroup::OathQuest,
+        ExtraGroup::Background,
+        ExtraGroup::Unknown,
+    ];
+
+    pub fn id(self) -> u8 {
+        match self {
+            ExtraGroup::Power => 0,
+            ExtraGroup::Unbounded => 1,
+            ExtraGroup::Equipment => 2,
+            ExtraGroup::OathQuest => 3,
+            ExtraGroup::Background => 4,
+            ExtraGroup::Unknown => 5,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ExtraGroup::Power => "Power (Lệch build)",
+            ExtraGroup::Unbounded => "Unbounded",
+            ExtraGroup::Equipment => "Equipment / Outfit / Weapon",
+            ExtraGroup::OathQuest => "Oath / Quest / Murmur / Faction",
+            ExtraGroup::Background => "Origin / Aspect / Echo / Innate",
+            ExtraGroup::Unknown => "Khác / Chưa khớp DB",
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            ExtraGroup::Power => "Lấy dư — cân nhắc Shrine of Chance / Blasphemy",
+            ExtraGroup::Unbounded => "Vượt giới hạn 75 stat (không roll từ thẻ Power)",
+            ExtraGroup::Equipment => "Talent từ trang bị / outfit / vũ khí",
+            ExtraGroup::OathQuest => "Talent từ Oath / Quest / Murmur / Faction",
+            ExtraGroup::Background => "Talent nền (Origin / Aspect / Echo / Innate)",
+            ExtraGroup::Unknown => "Chưa khớp DB — kiểm tra lại ảnh OCR hoặc nhập tay",
+        }
+    }
+}
+
+pub fn classify_extra_group(e: &TalentEntry) -> ExtraGroup {
+    let rar = e.rarity.trim().to_ascii_lowercase();
+    let cat = e.category.trim().to_ascii_lowercase();
+    if super::is_unbounded_talent(&e.name, &e.category) {
+        return ExtraGroup::Unbounded;
+    }
+    if matches!(rar.as_str(), "equipment" | "outfit" | "weapon" | "spec")
+        || matches!(cat.as_str(), "equipment" | "outfit" | "weapon" | "weapon master" | "spec")
+    {
+        return ExtraGroup::Equipment;
+    }
+    if matches!(rar.as_str(), "oath" | "quest" | "murmur" | "faction")
+        || matches!(cat.as_str(), "oath" | "quest" | "murmur" | "faction" | "oathless")
+    {
+        return ExtraGroup::OathQuest;
+    }
+    if matches!(
+        rar.as_str(),
+        "origin" | "aspect" | "echo" | "innate" | "flaw" | "boon" | "resonance"
+    ) || matches!(
+        cat.as_str(),
+        "origin" | "aspect" | "echo" | "innate" | "flaw" | "boon" | "resonance" | "vortex echo"
+    ) || super::is_non_power_talent(&e.name, &e.category)
+    {
+        return ExtraGroup::Background;
+    }
+    if e.match_score <= 0.0 && rar.is_empty() && cat.is_empty() {
+        return ExtraGroup::Unknown;
+    }
+    ExtraGroup::Power
+}
+
 #[derive(Debug, Clone)]
 pub struct ShrineComparison {
     pub pre_shrine_missing: Vec<TalentEntry>,
     pub post_shrine_obtainable: Vec<TalentEntry>,
     pub matched: Vec<TalentEntry>,
     pub extra_off_build: Vec<TalentEntry>,
+    pub extra_non_power: Vec<TalentEntry>,
     pub target_count: usize,
     pub obtained_count: usize,
     pub progress_pct: f32,
@@ -32,22 +119,36 @@ pub struct ShrineComparison {
 
 fn is_rarity_or_meta_tag(raw: &str) -> bool {
     matches!(
-        raw.trim().to_ascii_lowercase().as_str(),
+        raw.trim().trim_end_matches(['.', ':', ';']).trim().to_ascii_lowercase().as_str(),
         "common"
             | "rare"
             | "advanced"
             | "legendary"
             | "uncommon"
             | "mythic"
+            | "power"
+            | "equipment"
+            | "outfit"
+            | "weapon"
+            | "aspect"
             | "quest"
             | "oath"
             | "origin"
             | "echo"
+            | "faction"
+            | "murmur"
+            | "spec"
             | "boon"
             | "flaw"
             | "resonance"
             | "innate"
             | "talent"
+            | "talents"
+            | "mantra"
+            | "mantras"
+            | "attributes"
+            | "stats"
+            | "search"
             | "card"
             | "pre-shrine"
             | "post-shrine"
@@ -601,7 +702,7 @@ pub fn compare_talents(
     let mut scanned_map: BTreeMap<String, (String, String, f64)> = BTreeMap::new();
     for raw in scanned_raw {
         let trimmed = raw.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || is_rarity_or_meta_tag(trimmed) {
             continue;
         }
         if let Some((canon_name, score)) = fuzzy_match_talent(trimmed, db, target_talents, fuzzy_threshold) {
@@ -695,31 +796,36 @@ pub fn compare_talents(
         }
     }
 
-    // Extra / Off-Build talents (scanned in screenshots but NOT in target build).
+    // Extra / Off-Build talents (scanned in screenshots but NOT in target build),
+    // cleanly separated between Power off-build and non-Power categories (Unbounded, Equipment, etc.).
     let mut extra_off_build = Vec::new();
+    let mut extra_non_power = Vec::new();
     for (nk, (canon_name, raw_text, score)) in &scanned_map {
-        if seen_targets.contains(nk) {
+        if seen_targets.contains(nk) || is_rarity_or_meta_tag(canon_name) {
             continue;
         }
         let def = db_map.get(nk).copied();
         let cat = def.map(|d| d.category.as_str()).unwrap_or("");
         let rarity = def.map(|d| d.rarity.clone()).unwrap_or_default();
-        if filter_non_power && is_non_power_talent_entry(canon_name, cat, &rarity) {
-            continue;
-        }
-        extra_off_build.push(TalentEntry {
+        let mut entry = TalentEntry {
             name: canon_name.clone(),
             norm_key: nk.clone(),
             rarity,
             category: cat.to_string(),
             desc: def.map(|d| d.desc.clone()).unwrap_or_default(),
             req_summary: def.map(|d| format_reqs(&d.reqs)).unwrap_or_default(),
-            reason: "Lấy dư — cân nhắc Shrine of Chance / Blasphemy".to_string(),
+            reason: String::new(),
             acquired_manually: false,
             acquired_scanned: true,
             raw_ocr_text: Some(raw_text.clone()),
             match_score: *score,
-        });
+        };
+        entry.reason = classify_extra_group(&entry).reason().to_string();
+        if filter_non_power && is_non_power_talent_entry(canon_name, cat, &entry.rarity) {
+            extra_non_power.push(entry);
+        } else {
+            extra_off_build.push(entry);
+        }
     }
 
     // Also keep entries in a consistent alphabetical order for clean checklist UX.
@@ -727,6 +833,7 @@ pub fn compare_talents(
     post_shrine_obtainable.sort_by(|a, b| a.name.cmp(&b.name));
     matched.sort_by(|a, b| a.name.cmp(&b.name));
     extra_off_build.sort_by(|a, b| a.name.cmp(&b.name));
+    extra_non_power.sort_by(|a, b| a.name.cmp(&b.name));
 
     let target_count = pre_shrine_missing.len() + post_shrine_obtainable.len() + matched.len();
     let obtained_count = matched.len();
@@ -767,6 +874,7 @@ pub fn compare_talents(
         post_shrine_obtainable,
         matched,
         extra_off_build,
+        extra_non_power,
         target_count,
         obtained_count,
         progress_pct,
@@ -1230,6 +1338,98 @@ Ghost]
         assert_eq!(
             split_merged_line_against_db("Mystery Brand New Talent", &db),
             vec!["Mystery Brand New Talent"]
+        );
+    }
+
+    #[test]
+    fn extra_groups_separate_unbounded_equipment_oath_background_and_drop_headers() {
+        let db = vec![
+            TalentDef {
+                name: "Dancing Guard".into(),
+                rarity: "Common".into(),
+                category: "Bulwark".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Fortitude Unbounded".into(),
+                rarity: "Common".into(),
+                category: "Boundless Potential".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Willpower Unbounded".into(),
+                rarity: "Common".into(),
+                category: "Boundless Potential".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Ironhide Cloak".into(),
+                rarity: "Outfit".into(),
+                category: "Armor".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Oath: Arcwarder".into(),
+                rarity: "Oath".into(),
+                category: "Arcwarder".into(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Voideye".into(),
+                rarity: "Origin".into(),
+                category: "Origin".into(),
+                ..Default::default()
+            },
+        ];
+
+        assert!(parse_talent_lines("ASPECT\nEQUIPMENT\nPOWER\nDancing Guard") == vec!["Dancing Guard"]);
+
+        let targets = vec!["Ghost".into()];
+        let scanned = vec![
+            "ASPECT".into(),
+            "EQUIPMENT".into(),
+            "POWER".into(),
+            "Dancing Guard".into(),
+            "Fortitude Unbounded".into(),
+            "Willpower Unbounded".into(),
+            "Ironhide Cloak".into(),
+            "Oath: Arcwarder".into(),
+            "Voideye".into(),
+            "TotallyUnknownCard".into(),
+        ];
+        let cmp = compare_talents(
+            &targets,
+            &scanned,
+            &BTreeSet::new(),
+            &db,
+            false,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            10,
+            8,
+            true,
+            0.78,
+        );
+
+        let power_names: Vec<&str> = cmp.extra_off_build.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(power_names, vec!["Dancing Guard", "TotallyUnknownCard"]);
+        assert_eq!(classify_extra_group(&cmp.extra_off_build[0]), ExtraGroup::Power);
+        assert_eq!(classify_extra_group(&cmp.extra_off_build[1]), ExtraGroup::Unknown);
+
+        let grouped: Vec<(&str, ExtraGroup)> = cmp
+            .extra_non_power
+            .iter()
+            .map(|e| (e.name.as_str(), classify_extra_group(e)))
+            .collect();
+        assert_eq!(
+            grouped,
+            vec![
+                ("Fortitude Unbounded", ExtraGroup::Unbounded),
+                ("Ironhide Cloak", ExtraGroup::Equipment),
+                ("Oath: Arcwarder", ExtraGroup::OathQuest),
+                ("Voideye", ExtraGroup::Background),
+                ("Willpower Unbounded", ExtraGroup::Unbounded),
+            ]
         );
     }
 }
