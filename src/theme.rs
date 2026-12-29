@@ -13,7 +13,7 @@ pub enum BgFit {
     Contain,
 }
 
-pub const CURRENT_THEME_VERSION: u32 = 3;
+pub const CURRENT_THEME_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -56,7 +56,7 @@ pub const PRESETS: &[ThemePreset] = &[
         accent: [62, 122, 85],      // #3E7A55 Moss Emerald
         accent_alt: [23, 28, 26],   // #171C1A Deep Slate Emerald
         bg_base: [14, 19, 17],      // #0E1311 Outer Canvas
-        surface: [226, 222, 201],   // #E2DEC9 Warm Parchment Card
+        surface: [236, 234, 225],   // #ECEAE1 Light Cream Parchment Card
         is_parchment: true,
     },
     ThemePreset {
@@ -189,16 +189,16 @@ impl ThemeConfig {
             .unwrap_or_else(|| luminance(self.surface) > 155.0);
 
         if is_parchment {
-            let card_rgb = self.surface; // #E2DEC9 default
-            let header_card_rgb = mix(self.surface, [205, 200, 180], 0.28); // ~#DCD8C8
-            let input_rgb = mix(self.surface, [244, 241, 231], 0.48); // #EBE8DA
-            let row_alt_rgb = mix(self.surface, [196, 191, 171], 0.32); // #D7D2BE
+            let card_rgb = self.surface; // #ECEAE1 default
+            let header_card_rgb = [243, 241, 234]; // #F3F1EA Header card phụ / Input
+            let input_rgb = [243, 241, 234]; // #F3F1EA Input
+            let row_alt_rgb = mix(self.surface, [212, 209, 196], 0.35);
             let row_sel_rgb = mix(self.surface, [62, 122, 85], 0.14);
             let row_combo_rgb = mix(self.surface, [168, 120, 42], 0.16);
             let dark_bar_rgb = [23, 28, 26]; // #171C1A
             let outer_border_rgb = [26, 30, 28]; // #1A1E1C
             let inner_border_rgb = [140, 137, 122]; // #8C897A
-            let divider_rgb = [181, 176, 158]; // #B5B09E
+            let divider_rgb = [204, 201, 188]; // #CCC9BC
             let accent_soft_rgb = mix(self.surface, self.accent, 0.18);
 
             ThemePalette {
@@ -320,7 +320,6 @@ pub struct ThemePalette {
 #[derive(Clone)]
 struct ProceduralTextures {
     dark_canvas: TextureHandle,
-    parchment_grain: TextureHandle,
 }
 
 #[inline]
@@ -370,35 +369,6 @@ fn build_dark_canvas_tile() -> ColorImage {
     }
 }
 
-/// Generates a seamless 128x128 parchment micro-grain overlay (+/-1..2 RGB only, no flecks/scratches).
-fn build_parchment_grain_tile() -> ColorImage {
-    const S: usize = 128;
-    let mut pixels = Vec::with_capacity(S * S);
-    for y in 0..S {
-        for x in 0..S {
-            let h = hash_u32(
-                (y as u32).wrapping_mul(1_597_334_677) ^ (x as u32).wrapping_mul(3_812_015_801),
-            );
-            let grain = (h & 0x0F) as i32; // 0..15
-
-            let (r, g, b, a) = if grain < 3 {
-                // Ultra-soft warm shadow (~-1..-2 RGB over #E2DEC9)
-                (190u8, 184u8, 162u8, (10 + (2 - grain) * 2) as u8)
-            } else if grain > 12 {
-                // Ultra-soft warm highlight (~+1..+2 RGB over #E2DEC9)
-                (248u8, 245u8, 232u8, (10 + (grain - 13) * 2) as u8)
-            } else {
-                (0u8, 0u8, 0u8, 0u8)
-            };
-            pixels.push(Color32::from_rgba_unmultiplied(r, g, b, a));
-        }
-    }
-    ColorImage {
-        size: [S, S],
-        pixels,
-    }
-}
-
 fn get_or_init_textures(ctx: &egui::Context) -> ProceduralTextures {
     if let Some(cached) = ctx.data(|d| d.get_temp::<ProceduralTextures>(egui::Id::new("deb_proc_textures"))) {
         return cached;
@@ -414,15 +384,7 @@ fn get_or_init_textures(ctx: &egui::Context) -> ProceduralTextures {
         build_dark_canvas_tile(),
         nearest_repeat,
     );
-    let parchment_grain = ctx.load_texture(
-        "deb_parchment_grain_tile",
-        build_parchment_grain_tile(),
-        nearest_repeat,
-    );
-    let bundle = ProceduralTextures {
-        dark_canvas,
-        parchment_grain,
-    };
+    let bundle = ProceduralTextures { dark_canvas };
     ctx.data_mut(|d| {
         d.insert_temp(egui::Id::new("deb_proc_textures"), bundle.clone());
     });
@@ -442,20 +404,6 @@ pub fn paint_canvas_texture(
     let tex = get_or_init_textures(ctx).dark_canvas;
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(rect.width() / 128.0, rect.height() / 128.0));
     painter.image(tex.id(), rect, uv, Color32::WHITE);
-}
-
-fn parchment_grain_shape(rect: Rect, ctx: &egui::Context, tp: &ThemePalette) -> egui::Shape {
-    if !tp.is_light_cards || rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return egui::Shape::Noop;
-    }
-    let tex = get_or_init_textures(ctx).parchment_grain;
-    let uv = Rect::from_min_max(
-        Pos2::ZERO,
-        Pos2::new(rect.width() / 128.0, rect.height() / 128.0),
-    );
-    let mut mesh = egui::Mesh::with_texture(tex.id());
-    mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
-    egui::Shape::mesh(mesh)
 }
 
 fn card_border_shapes(rect: Rect, tp: &ThemePalette) -> egui::Shape {
@@ -506,8 +454,7 @@ fn card_border_shapes(rect: Rect, tp: &ThemePalette) -> egui::Shape {
     egui::Shape::Vec(shapes)
 }
 
-/// Draws a full double-bordered parchment card with strict Z-order:
-/// 1) solid background fill -> 2) crisp 1:1 grain texture -> 3) borders/bevel/ticks -> 4) card content.
+/// Draws a clean double-bordered parchment card (no grain/noise overlay for razor-sharp readability).
 pub fn show_double_border_card<R>(
     ui: &mut egui::Ui,
     tp: &ThemePalette,
@@ -516,7 +463,6 @@ pub fn show_double_border_card<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     let bg_slot = ui.painter().add(egui::Shape::Noop);
-    let tex_slot = ui.painter().add(egui::Shape::Noop);
     let border_slot = ui.painter().add(egui::Shape::Noop);
 
     let inner = Frame::none()
@@ -529,8 +475,6 @@ pub fn show_double_border_card<R>(
     let r = Rounding::same(tp.rounding);
     ui.painter()
         .set(bg_slot, egui::Shape::rect_filled(rect, r, fill));
-    ui.painter()
-        .set(tex_slot, parchment_grain_shape(rect.shrink(1.0), ui.ctx(), tp));
     ui.painter()
         .set(border_slot, card_border_shapes(rect, tp));
     inner
@@ -580,9 +524,11 @@ pub fn migrate_theme_if_outdated(cfg: &mut ThemeConfig) -> bool {
     if cfg.theme_version >= CURRENT_THEME_VERSION {
         return false;
     }
-    // Upgrade palette once to Deepwoken Parchment & Dark Emerald/Slate,
-    // strictly preserving user's wallpaper/GIF/video settings.
-    cfg.apply_preset("Deepwoken Parchment");
+    if cfg.theme_version < 3 || cfg.preset_name.eq_ignore_ascii_case("Deepwoken Parchment") {
+        // Refresh default parchment cream palette (#ECEAE1 / #F3F1EA / #CCC9BC)
+        // while strictly preserving user's wallpaper/GIF/video settings.
+        cfg.apply_preset("Deepwoken Parchment");
+    }
     cfg.theme_version = CURRENT_THEME_VERSION;
     true
 }
@@ -622,11 +568,13 @@ mod tests {
         let mut cfg = ThemeConfig::default();
         assert_eq!(cfg.preset_name, "Deepwoken Parchment");
         assert_eq!(cfg.bg_base, [14, 19, 17]);
-        assert_eq!(cfg.surface, [226, 222, 201]);
+        assert_eq!(cfg.surface, [236, 234, 225]);
         assert_eq!(cfg.accent, [62, 122, 85]);
         let p_solid = cfg.palette(false);
         assert!(p_solid.is_light_cards);
-        assert_eq!(p_solid.bg_card.a(), 255);
+        assert_eq!(p_solid.bg_card, Color32::from_rgb(236, 234, 225));
+        assert_eq!(p_solid.bg_input, Color32::from_rgb(243, 241, 234));
+        assert_eq!(p_solid.divider, Color32::from_rgb(204, 201, 188));
         assert_eq!(p_solid.text_main, Color32::from_rgb(31, 29, 26));
         assert_eq!(p_solid.border_outer, Color32::from_rgb(26, 30, 28));
         assert_eq!(p_solid.border_inner, Color32::from_rgb(140, 137, 122));
@@ -644,9 +592,6 @@ mod tests {
         let dark = build_dark_canvas_tile();
         assert_eq!(dark.size, [128, 128]);
         assert_eq!(dark.pixels.len(), 128 * 128);
-        let grain = build_parchment_grain_tile();
-        assert_eq!(grain.size, [128, 128]);
-        assert_eq!(grain.pixels.len(), 128 * 128);
     }
 
     #[test]

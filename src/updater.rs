@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const REPO_SLUG: &str = "2im-Zeta/Deepwoken-Ether-Balancer";
+pub const REPO_SLUG: &str = "2im-Zeta/Zeta-Deepwoken-tool";
 pub const EXPECTED_ASSET_NAME: &str = "DeepwokenEtherBalancer.exe";
 
 const MAX_EXE_BYTES: u64 = 100 * 1024 * 1024;

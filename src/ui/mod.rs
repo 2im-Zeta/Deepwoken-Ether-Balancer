@@ -481,6 +481,7 @@ pub fn draw_tab_bar(app: &mut BalancerApp, ui: &mut egui::Ui, sel_count: usize) 
     let tp = pal();
     let tabs: [(AppTab, String, &'static str); 5] = [
         (AppTab::Setup, "Setup".to_string(), "Build & Chỉ số nhân vật"),
+        (AppTab::Shrine, "Talents".to_string(), "Shrine of Order Talent Checker & Checklist"),
         (
             AppTab::Mantras,
             if sel_count > 0 { format!("Mantras ({})", sel_count) } else { "Mantras".to_string() },
@@ -488,7 +489,6 @@ pub fn draw_tab_bar(app: &mut BalancerApp, ui: &mut egui::Ui, sel_count: usize) 
         ),
         (AppTab::Simulator, "Simulator".to_string(), "Mô phỏng Combo, Tempo, Feint & Bloodless"),
         (AppTab::Summary, "Summary".to_string(), "Tổng kết Build kiểu Deepwoken Builder"),
-        (AppTab::Shrine, "Shrine".to_string(), "Shrine of Order Talent Checker & Checklist"),
     ];
 
     let total_w = ui.available_width().max(240.0);

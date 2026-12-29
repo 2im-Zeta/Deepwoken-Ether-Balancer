@@ -21,13 +21,13 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.5.1`)
+## Giao diện & Bố cục (`v3.5.2`)
 
-- **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có **procedural filigree/diamond lattice**, thẻ giấy da `#E2DEC9` / `#DCD8C8` phủ **micro-grain**, viền kép cổ điển (`#1A1E1C` + `#8C897A`) kèm **top bevel & 4 góc corner ticks**, thanh điều khiển tối `#171C1A`, mực `#1F1D1A` dịu mắt (vẫn chọn lại được 7 preset tối cũ trong nút `Theme`).
+- **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
   - Dòng 1: Tên build cỡ lớn (sửa trực tiếp), badge `Builder`, pill phiên bản/update và dải nút phẳng: `Link Builder`, `Import .json`, `Auto-Tune`, `Presets`, `Theme`, `Wiki`, `Reset`, `Thêm...`.
   - Dòng 2: `Max Ether | Max Tempo | Ngân sách Combo | Ether dự phòng`.
-  - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Mantras`** | **`Simulator`** | **`Summary`** | **`Shrine`**.
+  - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Talents`** | **`Mantras`** | **`Simulator`** | **`Summary`**.
 - **Quick Wiki Inspector Sidebar (bên phải, bật/tắt bằng nút `Wiki`)**:
   - **Hover xem trước tức thì** (debounce `125ms`, đổi màu & gạch chân dòng đang hover ở `Mantras`, `Summary`, `Equipment` & modal Equipment).
   - Click để ghim vào `RECENT`; nút **`Ghim` / `Bỏ ghim`** ngay trên header Wiki để khóa cố định.
@@ -73,7 +73,7 @@
 ---
 
 ## Tải & Sử dụng
-Tải bản mới nhất **`DeepwokenEtherBalancer.exe`** tại [GitHub Releases](https://github.com/2im-Zeta/Deepwoken-Ether-Balancer/releases/latest) (khuyên dùng kiểm tra mã SHA256 kèm file `DeepwokenEtherBalancer.exe.sha256`).
+Tải bản mới nhất **`DeepwokenEtherBalancer.exe`** tại [GitHub Releases](https://github.com/2im-Zeta/Zeta-Deepwoken-tool/releases/latest) (khuyên dùng kiểm tra mã SHA256 kèm file `DeepwokenEtherBalancer.exe.sha256`).
 
 ## Build từ mã nguồn (Windows)
 Cài Rust (`stable-x86_64-pc-windows-gnu`) và WinLibs MinGW-w64 (MSVCRT), sau đó chạy:
