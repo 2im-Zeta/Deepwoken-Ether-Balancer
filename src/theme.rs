@@ -333,7 +333,7 @@ fn hash_u32(mut x: u32) -> u32 {
     x
 }
 
-/// Generates a seamless 128x128 dark filigree/diamond lattice overlay with subtle micro-noise.
+/// Generates a seamless 128x128 dark filigree/diamond lattice overlay (~2-3% opacity, minimal distraction).
 fn build_dark_canvas_tile() -> ColorImage {
     const S: usize = 128;
     let mut pixels = Vec::with_capacity(S * S);
@@ -342,24 +342,24 @@ fn build_dark_canvas_tile() -> ColorImage {
             let n = (hash_u32(
                 (y as u32).wrapping_mul(374_761_393) ^ (x as u32).wrapping_mul(668_265_263),
             ) & 0xFF) as i32;
-            let noise_a = ((n % 7) - 3).max(0) as u8; // subtle 0..3 alpha variation
+            let noise_a = if n < 48 { 1u8 } else { 0u8 };
 
-            // Tileable 32x32 diamond lattice (4 repeats per 128px tile)
+            // Tileable 32x32 diamond lattice (4 repeats per 128px tile) at ~2-3% opacity
             let mx = (x % 32) as i32;
             let my = (y % 32) as i32;
             let dist = (mx - 16).abs() + (my - 16).abs();
-            let is_line = dist == 15 || dist == 16;
+            let is_line = dist == 16;
             let is_inner_diamond = dist == 5;
-            let is_dot = dist <= 1;
+            let is_dot = dist == 0;
 
             let (r, g, b, a) = if is_line {
-                (170u8, 188u8, 174u8, 12u8) // ~4.7% subtle emerald-sage lattice
+                (176u8, 190u8, 178u8, 6u8) // ~2.4% subtle emerald-sage lattice
             } else if is_inner_diamond {
-                (180u8, 195u8, 178u8, 9u8)  // ~3.5% filigree accent
+                (182u8, 195u8, 180u8, 5u8) // ~2.0% filigree accent
             } else if is_dot {
-                (196u8, 204u8, 184u8, 14u8) // tiny center diamond dot
+                (192u8, 202u8, 186u8, 7u8) // ~2.7% center dot
             } else {
-                (210u8, 218u8, 205u8, noise_a)
+                (205u8, 212u8, 200u8, noise_a)
             };
             pixels.push(Color32::from_rgba_unmultiplied(r, g, b, a));
         }
@@ -370,32 +370,23 @@ fn build_dark_canvas_tile() -> ColorImage {
     }
 }
 
-/// Generates a seamless 128x128 aged parchment micro-grain overlay (+/-3..5 RGB + faint scratches).
+/// Generates a seamless 128x128 parchment micro-grain overlay (+/-1..2 RGB only, no flecks/scratches).
 fn build_parchment_grain_tile() -> ColorImage {
     const S: usize = 128;
     let mut pixels = Vec::with_capacity(S * S);
     for y in 0..S {
-        // Horizontal fiber drift (very faint warm paper streaks)
-        let streak_h = hash_u32((y as u32).wrapping_mul(92_821).wrapping_add(17)) & 0xFF;
-        let streak_on = streak_h == 13 || streak_h == 77 || streak_h == 191 || streak_h == 230;
         for x in 0..S {
             let h = hash_u32(
                 (y as u32).wrapping_mul(1_597_334_677) ^ (x as u32).wrapping_mul(3_812_015_801),
             );
             let grain = (h & 0x0F) as i32; // 0..15
-            let dark_speck = (h >> 8) & 0xFF;
 
-            let (r, g, b, a) = if dark_speck == 0 {
-                // Rare tiny aged paper fleck
-                (92u8, 82u8, 66u8, 22u8)
-            } else if streak_on && ((x + (y / 2)) % 47) < 26 {
-                (118u8, 108u8, 88u8, 10u8)
-            } else if grain < 5 {
-                // Slight dark micro-grain (~-3..-5 RGB after alpha blend)
-                (76u8, 68u8, 52u8, (6 + (4 - grain) * 2) as u8)
-            } else if grain > 11 {
-                // Slight bright paper fiber (~+3 RGB)
-                (252u8, 248u8, 232u8, (6 + (grain - 11) * 2) as u8)
+            let (r, g, b, a) = if grain < 3 {
+                // Ultra-soft warm shadow (~-1..-2 RGB over #E2DEC9)
+                (190u8, 184u8, 162u8, (10 + (2 - grain) * 2) as u8)
+            } else if grain > 12 {
+                // Ultra-soft warm highlight (~+1..+2 RGB over #E2DEC9)
+                (248u8, 245u8, 232u8, (10 + (grain - 13) * 2) as u8)
             } else {
                 (0u8, 0u8, 0u8, 0u8)
             };
@@ -412,15 +403,21 @@ fn get_or_init_textures(ctx: &egui::Context) -> ProceduralTextures {
     if let Some(cached) = ctx.data(|d| d.get_temp::<ProceduralTextures>(egui::Id::new("deb_proc_textures"))) {
         return cached;
     }
+    let nearest_repeat = TextureOptions {
+        magnification: egui::TextureFilter::Nearest,
+        minification: egui::TextureFilter::Nearest,
+        wrap_mode: egui::TextureWrapMode::Repeat,
+        mipmap_mode: None,
+    };
     let dark_canvas = ctx.load_texture(
         "deb_dark_canvas_tile",
         build_dark_canvas_tile(),
-        TextureOptions::LINEAR_REPEAT,
+        nearest_repeat,
     );
     let parchment_grain = ctx.load_texture(
         "deb_parchment_grain_tile",
         build_parchment_grain_tile(),
-        TextureOptions::LINEAR_REPEAT,
+        nearest_repeat,
     );
     let bundle = ProceduralTextures {
         dark_canvas,
@@ -447,57 +444,70 @@ pub fn paint_canvas_texture(
     painter.image(tex.id(), rect, uv, Color32::WHITE);
 }
 
-/// Paints the subtle repeating parchment micro-grain overlay inside a light parchment card.
-pub fn paint_parchment_texture(
-    painter: &egui::Painter,
-    rect: Rect,
-    ctx: &egui::Context,
-    tp: &ThemePalette,
-) {
+fn parchment_grain_shape(rect: Rect, ctx: &egui::Context, tp: &ThemePalette) -> egui::Shape {
     if !tp.is_light_cards || rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
+        return egui::Shape::Noop;
     }
     let tex = get_or_init_textures(ctx).parchment_grain;
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(rect.width() / 128.0, rect.height() / 128.0));
-    painter.image(tex.id(), rect, uv, Color32::WHITE);
+    let uv = Rect::from_min_max(
+        Pos2::ZERO,
+        Pos2::new(rect.width() / 128.0, rect.height() / 128.0),
+    );
+    let mut mesh = egui::Mesh::with_texture(tex.id());
+    mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
+    egui::Shape::mesh(mesh)
 }
 
-/// Reusable Deepwoken-style double-bordered frame (outer `#1A1E1C` + inset inner `#8C897A`).
-pub fn double_border_frame(tp: &ThemePalette, fill: Color32, margin: Margin) -> Frame {
+fn card_border_shapes(rect: Rect, tp: &ThemePalette) -> egui::Shape {
     let r = Rounding::same(tp.rounding);
-    Frame::none()
-        .fill(fill)
-        .stroke(Stroke::new(1.0_f32, tp.border_outer))
-        .rounding(r)
-        .inner_margin(margin)
-}
-
-/// Paints the engraved inner border line, optional top bevel highlight, and 4 subtle corner ticks.
-pub fn paint_inner_border(painter: &egui::Painter, rect: Rect, tp: &ThemePalette) {
+    let mut shapes = Vec::with_capacity(12);
+    shapes.push(egui::Shape::rect_stroke(
+        rect,
+        r,
+        Stroke::new(1.0_f32, tp.border_outer),
+    ));
     let inset = rect.shrink(2.5);
     if inset.width() > 4.0 && inset.height() > 4.0 {
-        // 1px soft top bevel highlight for tactile parchment depth
         if tp.is_light_cards {
-            painter.line_segment(
+            shapes.push(egui::Shape::line_segment(
                 [
                     Pos2::new(rect.left() + 1.5, rect.top() + 1.2),
                     Pos2::new(rect.right() - 1.5, rect.top() + 1.2),
                 ],
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 252, 240, 105)),
-            );
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 252, 240, 80)),
+            ));
         }
-        painter.rect_stroke(
+        shapes.push(egui::Shape::rect_stroke(
             inset,
             Rounding::same((tp.rounding - 0.5).max(0.5)),
             Stroke::new(1.0_f32, tp.border_inner),
-        );
+        ));
         if tp.is_light_cards && inset.width() > 24.0 && inset.height() > 24.0 {
-            paint_corner_ticks(painter, inset, Color32::from_rgb(94, 91, 82));
+            let color = Color32::from_rgb(94, 91, 82);
+            let len = 5.0;
+            let corners = [
+                (inset.left_top(), 1.0, 1.0),
+                (inset.right_top(), -1.0, 1.0),
+                (inset.left_bottom(), 1.0, -1.0),
+                (inset.right_bottom(), -1.0, -1.0),
+            ];
+            for (p, dx, dy) in corners {
+                shapes.push(egui::Shape::line_segment(
+                    [p, Pos2::new(p.x + dx * len, p.y)],
+                    Stroke::new(1.2_f32, color),
+                ));
+                shapes.push(egui::Shape::line_segment(
+                    [p, Pos2::new(p.x, p.y + dy * len)],
+                    Stroke::new(1.2_f32, color),
+                ));
+            }
         }
     }
+    egui::Shape::Vec(shapes)
 }
 
-/// Draws a full double-bordered parchment card with cached micro-grain overlay, top bevel, and corner ticks.
+/// Draws a full double-bordered parchment card with strict Z-order:
+/// 1) solid background fill -> 2) crisp 1:1 grain texture -> 3) borders/bevel/ticks -> 4) card content.
 pub fn show_double_border_card<R>(
     ui: &mut egui::Ui,
     tp: &ThemePalette,
@@ -506,13 +516,23 @@ pub fn show_double_border_card<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     let bg_slot = ui.painter().add(egui::Shape::Noop);
-    let inner = double_border_frame(tp, fill, margin).show(ui, add_contents);
+    let tex_slot = ui.painter().add(egui::Shape::Noop);
+    let border_slot = ui.painter().add(egui::Shape::Noop);
+
+    let inner = Frame::none()
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::NONE)
+        .inner_margin(margin)
+        .show(ui, add_contents);
+
     let rect = inner.response.rect;
-    // Place the parchment micro-grain BEHIND the card content (Wait: Frame::fill is drawn after bg_slot,
-    // so we overlay very low-alpha grain right over the card rect — contrast stays >= 11:1 for #1F1D1A!).
-    let _ = bg_slot;
-    paint_parchment_texture(ui.painter(), rect.shrink(1.0), ui.ctx(), tp);
-    paint_inner_border(ui.painter(), rect, tp);
+    let r = Rounding::same(tp.rounding);
+    ui.painter()
+        .set(bg_slot, egui::Shape::rect_filled(rect, r, fill));
+    ui.painter()
+        .set(tex_slot, parchment_grain_shape(rect.shrink(1.0), ui.ctx(), tp));
+    ui.painter()
+        .set(border_slot, card_border_shapes(rect, tp));
     inner
 }
 
@@ -591,21 +611,6 @@ pub fn save_theme(cfg: &ThemeConfig) -> Result<(), String> {
     }
     let _ = fs::remove_file(&tmp);
     fs::write(&path, data).map_err(|e| e.to_string())
-}
-
-/// Subtle corner ornament ticks inside engraved parchment frames.
-pub fn paint_corner_ticks(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let len = 5.0;
-    let corners = [
-        (rect.left_top(), 1.0, 1.0),
-        (rect.right_top(), -1.0, 1.0),
-        (rect.left_bottom(), 1.0, -1.0),
-        (rect.right_bottom(), -1.0, -1.0),
-    ];
-    for (p, dx, dy) in corners {
-        painter.line_segment([p, Pos2::new(p.x + dx * len, p.y)], Stroke::new(1.2_f32, color));
-        painter.line_segment([p, Pos2::new(p.x, p.y + dy * len)], Stroke::new(1.2_f32, color));
-    }
 }
 
 #[cfg(test)]

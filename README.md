@@ -21,7 +21,7 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.5.0`)
+## Giao diện & Bố cục (`v3.5.1`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có **procedural filigree/diamond lattice**, thẻ giấy da `#E2DEC9` / `#DCD8C8` phủ **micro-grain**, viền kép cổ điển (`#1A1E1C` + `#8C897A`) kèm **top bevel & 4 góc corner ticks**, thanh điều khiển tối `#171C1A`, mực `#1F1D1A` dịu mắt (vẫn chọn lại được 7 preset tối cũ trong nút `Theme`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
