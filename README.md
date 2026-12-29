@@ -1,32 +1,36 @@
-# Deepwoken Ether Balancer — By Zeta
+# Zeta Deepwoken Tool (Deepwoken Ether Balancer) — By Zeta
 
-Ứng dụng desktop **Windows native thuần Rust** (`eframe` / `egui` + `glow` + `rfd` + `image` + `ab_glyph`) theo phong cách **Parchment & Dark Emerald/Slate** của `deepwoken.co`, giúp cân bằng **Ether, Modifiers, Sparks, Deep Gems, Bloodless vs Blue, Tempo/Vent** và đối chiếu chỉ số **HP / Posture / DR / EHP** cho mọi build Deepwoken.
+Ứng dụng desktop **Windows native thuần Rust** (`eframe` / `egui` + `glow` + `rfd` + `image` + `ab_glyph` + `arboard` + `strsim`) theo phong cách **Parchment & Dark Emerald/Slate** của `deepwoken.co`, giúp cân bằng **Ether, Modifiers, Sparks, Deep Gems, Bloodless vs Blue, Tempo/Vent**, đối chiếu **HP / Posture / DR / EHP** và kiểm tra **Shrine of Order Talent Checklist** cho mọi build Deepwoken.
 
 - **100% native Windows**: không mở trình duyệt, không HTML/CSS/JS, không web server nội bộ.
 - **Đóng gói 1 file `.exe` duy nhất**, nhúng sẵn dữ liệu offline:
-  - **244 mantras** (Ether gốc đồng bộ từ Deepwoken Wiki `Template:MantraInfobox`).
+  - **247 mantras** (Ether gốc đồng bộ từ Deepwoken Wiki `Template:MantraInfobox`, gồm `Bone Wisp`, `Ice Chains`, `Shadow Meteors`).
   - **155 bản ghi sát thương L5** (từ `deepwoken.co`, có cờ `noOnHit` cho `Gaze` / `Glare` / `Iceberg`).
   - **441 món Equipment** (innate stats, pips, Quality Stars, Drowned, set & innate talents).
-  - **109 Outfits** (kháng vật lý/nguyên tố & Ether Regen).
+  - **109 Outfits** (kháng vật lý/nguyên tố & **46 outfit có Ether Regen > 0**).
+  - **264 Talents** (`data/talents.json` phục vụ đối chiếu Shrine of Order & fuzzy matching; có thể ghi đè cạnh `.exe`).
   - **38 Talent phòng thủ** (đã lọc bỏ trùng lặp `VOI` / Vow of Iron).
 - **Kết nối mạng chỉ khi bạn chủ động dùng:**
   - `Auto-Update` → GitHub Releases (`api.github.com` / `github.com`).
   - `Link Builder` → `https://deepwoken.co/api/proxy/builds/<ID>`.
+  - `Quét Gemini AI` (tab `Shrine`) → `generativelanguage.googleapis.com` *(chỉ khi bạn nhập API Key và bấm quét)*.
 - **Lưu trữ cục bộ an toàn** (không mất dữ liệu khi cập nhật phiên bản mới):
   - Presets: `%AppData%\DeepwokenEtherBalancer\presets\presets.json` *(tự tạo bản sao lưu `.corrupt.<ts>.bak` nếu file bị hỏng)*.
   - Theme & hình nền: `%AppData%\DeepwokenEtherBalancer\theme.json` *(tự giữ nguyên cấu hình ảnh/GIF/video khi migrate)*.
+  - Shrine OCR & tiến độ đánh dấu tay: `%AppData%\ZetaDeepwokenTool\shrine_config.json` & `shrine_progress.json` *(tự fallback đọc key cũ tại `%AppData%\DeepwokenShrineChecker\config.json` nếu có)*.
 
 ---
 
-## Giao diện & Bố cục (`v3.4.1`)
+## Giao diện & Bố cục (`v3.5.0`)
 
-- **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311`, thẻ giấy da `#E2DEC9` / `#DCD8C8` viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực `#1F1D1A` dịu mắt (vẫn chọn lại được 7 preset tối cũ trong nút `Theme`).
+- **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có **procedural filigree/diamond lattice**, thẻ giấy da `#E2DEC9` / `#DCD8C8` phủ **micro-grain**, viền kép cổ điển (`#1A1E1C` + `#8C897A`) kèm **top bevel & 4 góc corner ticks**, thanh điều khiển tối `#171C1A`, mực `#1F1D1A` dịu mắt (vẫn chọn lại được 7 preset tối cũ trong nút `Theme`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
   - Dòng 1: Tên build cỡ lớn (sửa trực tiếp), badge `Builder`, pill phiên bản/update và dải nút phẳng: `Link Builder`, `Import .json`, `Auto-Tune`, `Presets`, `Theme`, `Wiki`, `Reset`, `Thêm...`.
   - Dòng 2: `Max Ether | Max Tempo | Ngân sách Combo | Ether dự phòng`.
-  - 4 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Mantras`** | **`Simulator`** | **`Summary`**.
+  - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Mantras`** | **`Simulator`** | **`Summary`** | **`Shrine`**.
 - **Quick Wiki Inspector Sidebar (bên phải, bật/tắt bằng nút `Wiki`)**:
-  - Tra nhanh Mantra hoặc Equipment, chip `RECENT`, xem chi tiết Ether/Mod/Spark/Bloodless hoặc bảng `STAT | INNATE | PIPS | TOTAL` và thao tác nhanh `Chọn` / `Combo` / `Sửa Mod` mà không cần chuyển tab.
+  - **Hover xem trước tức thì** (debounce `125ms`, đổi màu & gạch chân dòng đang hover ở `Mantras`, `Summary`, `Equipment` & modal Equipment).
+  - Click để ghim vào `RECENT`; nút **`Ghim` / `Bỏ ghim`** ngay trên header Wiki để khóa cố định.
 
 ---
 
@@ -50,10 +54,16 @@
 - **`Auto-Tune` & Gợi ý tối ưu**: không hạ cấp `Warped Blue`, ưu tiên bảo vệ `Bloodless` hồi máu cao (`≥ 12 HP` & `≥ 0.75 HP/E`), báo trung thực đạt / chưa đạt mục tiêu.
 
 ### 4. `Summary` — Tổng kết Build kiểu Deepwoken Builder
-- Khung **`Notes`** (tự lưu cùng Preset) kèm nút `Copy text`, **`So sánh A vs B`**, **`Xuất ảnh PNG`** (thẻ `1200×760` sẵn gửi Discord), `Lưu Preset`.
+- Khung **`Notes`** (tự lưu cùng Preset) kèm nút `Copy text`, **`So sánh A vs B`**, **`Xuất ảnh PNG ▾`** (chọn **`Parchment`** hoặc **`Dark`**, `1200×760` sẵn gửi Discord), `Lưu Preset`.
 - **`DEFENSIVE`**: phân rã chi tiết **Health** (`Base`, `Power`, `Fortitude`, `Vitality`, từng `Talent`, `Equipment`) và **Posture**.
 - **`DAMAGE REDUCTION`**: **vs Physical** (`Outfit`, `Equipment`, `Exoskeleton` scale theo `FTD < 40`, **`Padded Armor`** `Blunt ×0.97`, **`Steel Scales`** `Slash ×0.97`, trung bình EHP 2 loại) và **vs Attunement** (stack nhân từng món theo từng nguyên tố + trung bình EHP 7 hệ).
 - **`ETHER & TEMPO`**, **`ĐÁNH GIÁ BUILD`** (Sống sót / Kinh tế Ether / cảnh báo), phân bổ Deep Gems và danh sách nguyên liệu (`Copy`).
+
+### 5. `Shrine` — Shrine of Order Talent Checker
+- **Timeline `Power 0 → 20`**: nút `<` / `>`, chấm tròn `Power X`, hình thoi tím mốc `shrine_power`, bấm số để nhảy Power, cảnh báo khi `current_power >= shrine_power` mà vẫn thiếu Pre-Shrine.
+- **Quét ảnh & Fuzzy Matching**: chọn nhiều ảnh (`rfd`), dán ảnh chụp màn hình bằng `Ctrl+V` (`arboard`), quét bằng Gemini Vision API chạy nền (gửi key qua header `x-goog-api-key`) hoặc dán text tay; tự sửa lỗi OCR bằng `strsim` (`Jaro-Winkler` + `Levenshtein`).
+- **Đánh dấu "Đã lấy" thủ công**: tick `[ ] Đã lấy` ngay ở Pre-Shrine / Post-Shrine để chuyển sang `Matched` kèm nhãn `[Đánh dấu tay]`; bộ lọc `To obtain` / `Obtained X · build X/Y` / `Hiện cả đã lấy`, nút **`Đánh dấu tất cả Pre-Shrine`**, **`Bỏ hết đánh dấu tay`**, và **`Copy Checklist`** (`[x]` / `[ ]`).
+- **Bloodless & `Cryonis` mở rộng**: hỗ trợ `Songchant (0–6)`, `Stat hệ (0–100)`, `Cryonis (-40% E trên băng)` và hiển thị các talent đặc biệt (`A World Without Song`, `Ether Absorption`, `Ether Overdrive`, `Ether Proselyte`, `Saint's Overload`).
 
 ### Khác
 - **Custom Theme**: 8 preset màu + chỉnh màu tự do + hình nền **Ảnh tĩnh / GIF động / Video** (video `.mp4/.webm/.mov/.mkv` cần `ffmpeg.exe`).

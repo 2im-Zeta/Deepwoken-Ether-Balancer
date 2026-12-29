@@ -355,9 +355,11 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 }
             }
 
-            let a_m = m.combat_selected.iter().find(|x| x.id == app.feint_mantra_id).unwrap();
+            let Some(a_m) = m.combat_selected.iter().find(|x| x.id == app.feint_mantra_id) else {
+                return;
+            };
             let a_it = app.state.get_item(a_m);
-            let a_c = app.state.calc_cost(&a_it);
+            let a_c = app.state.mantra_cost(a_m, &a_it);
 
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Feint:").size(11.0).color(tp.text_muted));
@@ -402,24 +404,27 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
             });
 
             let (b_label, b_cost) = if app.feint_followup_mode == 1 {
-                let b_m = m.combat_selected.iter().find(|x| x.id == app.feint_followup_id).unwrap();
-                let b_c = app.state.calc_cost(&app.state.get_item(b_m)).final_cost;
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Chiêu B:").size(11.0).color(tp.text_muted));
-                    ComboBox::from_id_salt("sim_feint_mantra_b")
-                        .width((ui.available_width() - 6.0).max(130.0))
-                        .selected_text(format!("{} ({}E)", b_m.name, b_c))
-                        .show_ui(ui, |ui| {
-                            for (mm, _, c) in &m.costs {
-                                ui.selectable_value(
-                                    &mut app.feint_followup_id,
-                                    mm.id.clone(),
-                                    format!("{} ({} E)", mm.name, c.final_cost),
-                                );
-                            }
-                        });
-                });
-                (b_m.name.clone(), b_c)
+                if let Some(b_m) = m.combat_selected.iter().find(|x| x.id == app.feint_followup_id) {
+                    let b_c = app.state.mantra_cost(b_m, &app.state.get_item(b_m)).final_cost;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Chiêu B:").size(11.0).color(tp.text_muted));
+                        ComboBox::from_id_salt("sim_feint_mantra_b")
+                            .width((ui.available_width() - 6.0).max(130.0))
+                            .selected_text(format!("{} ({}E)", b_m.name, b_c))
+                            .show_ui(ui, |ui| {
+                                for (mm, _, c) in &m.costs {
+                                    ui.selectable_value(
+                                        &mut app.feint_followup_id,
+                                        mm.id.clone(),
+                                        format!("{} ({} E)", mm.name, c.final_cost),
+                                    );
+                                }
+                            });
+                    });
+                    (b_m.name.clone(), b_c)
+                } else {
+                    (a_m.name.clone(), a_c.final_cost)
+                }
             } else if app.feint_followup_mode == 2 {
                 ("Combo chính".to_string(), m.combo_cost)
             } else {
@@ -502,7 +507,8 @@ fn draw_feint_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             .color(res_fg),
                     );
                     if total_net > m.combo_budget && a_it.gem != "Blue" && a_it.gem != "Warped Blue" {
-                        let new_a = (a_c.raw_cost as f64 * app.state.blue_gem_mult()).round() as i32;
+                        let cryonis_m = if app.state.cryonis_on_ice && a_m.category == "Frostdraw" { 0.60 } else { 1.0 };
+                        let new_a = ((a_c.raw_cost as f64 * app.state.blue_gem_mult()).round() * cryonis_m).round() as i32;
                         let new_f = app.state.feint_net_cost(new_a, app.feint_count, app.feint_land_m1);
                         let new_b = if app.feint_followup_mode == 0 { new_a } else { b_cost };
                         let new_tot = new_f + new_b;
@@ -559,6 +565,14 @@ fn draw_bloodless_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetric
             ui.checkbox(&mut app.state.bloodless_brain, RichText::new("Brain (+5 cap)").size(10.5).color(tp.text_main));
             ui.checkbox(&mut app.state.bloodless_nlk, RichText::new("No-Life King").size(10.5).color(tp.text_main));
             ui.checkbox(&mut app.state.bloodless_gank, RichText::new("Gank (2+ mục tiêu)").size(10.5).color(tp.text_main));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+            ui.label(RichText::new("Songchant:").size(10.5).color(tp.text_muted));
+            ui.add_sized([50.0, 22.0], DragValue::new(&mut app.state.songchant).range(0..=6));
+            ui.add_space(4.0);
+            ui.label(RichText::new("Stat hệ:").size(10.5).color(tp.text_muted));
+            ui.add_sized([58.0, 22.0], DragValue::new(&mut app.state.bloodless_stat).range(0..=100));
         });
         wiki_divider(ui, &tp);
 
@@ -624,9 +638,12 @@ fn draw_bloodless_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetric
             }
             wiki_divider(ui, &tp);
             ui.label(
-                RichText::new("Ước tính Lv.5, 80 stat (chưa Songchant). Auto-Tune giữ Bloodless nếu ≥12 HP & ≥0.75 HP/E.")
-                    .size(9.5)
-                    .color(tp.text_dim),
+                RichText::new(format!(
+                    "Ước tính Lv.5, {} stat, Songchant {}. Auto-Tune giữ Bloodless nếu ≥12 HP & ≥0.75 HP/E.",
+                    app.state.bloodless_stat, app.state.songchant
+                ))
+                .size(9.5)
+                .color(tp.text_dim),
             );
         }
     });

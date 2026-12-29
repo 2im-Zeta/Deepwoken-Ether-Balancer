@@ -34,6 +34,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
     let build_text_summary = build_share_text(app, m, &def, &mat_entries);
     let mut open_mod_for: Option<Mantra> = None;
     let mut inspect_id: Option<String> = None;
+    let mut hover_id: Option<String> = None;
 
     ScrollArea::vertical()
         .id_salt("summary_scroll")
@@ -121,16 +122,25 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             }
                         };
                         let draw_png = |app: &mut BalancerApp, ui: &mut egui::Ui| {
-                            if ui
-                                .add(flat_btn(
-                                    rt_bold("Xuất ảnh PNG", 11.0, tp.accent_pos),
-                                    tp.bg_pos,
-                                    tp.accent_pos.linear_multiply(0.65),
-                                    tp.rounding,
-                                ))
-                                .on_hover_text("Lưu thẻ ảnh Tổng kết Build (1200×760 PNG) để gửi lên Discord")
-                                .clicked()
-                            {
+                            let mut chosen_theme: Option<crate::card_export::ExportTheme> = None;
+                            ui.menu_button(
+                                rt_bold("Xuất ảnh PNG ▾", 11.0, tp.accent_pos),
+                                |ui| {
+                                    ui.set_min_width(175.0);
+                                    if ui.button("Parchment (giấy da — khớp app)").clicked() {
+                                        chosen_theme = Some(crate::card_export::ExportTheme::Parchment);
+                                        ui.close_menu();
+                                    }
+                                    if ui.button("Dark (tối — cổ điển)").clicked() {
+                                        chosen_theme = Some(crate::card_export::ExportTheme::Dark);
+                                        ui.close_menu();
+                                    }
+                                },
+                            )
+                            .response
+                            .on_hover_text("Lưu thẻ ảnh Tổng kết Build (1200×760 PNG) theo theme Parchment hoặc Dark");
+
+                            if let Some(exp_theme) = chosen_theme {
                                 let slug: String = if app.state.build_name.trim().is_empty() {
                                     "deepwoken_build".to_string()
                                 } else {
@@ -141,9 +151,13 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                         .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
                                         .collect()
                                 };
+                                let suffix = match exp_theme {
+                                    crate::card_export::ExportTheme::Parchment => "parchment",
+                                    crate::card_export::ExportTheme::Dark => "dark",
+                                };
                                 if let Some(save_path) = rfd::FileDialog::new()
                                     .set_title("Xuất thẻ ảnh Tổng kết Build (PNG)")
-                                    .set_file_name(format!("{}_summary.png", slug))
+                                    .set_file_name(format!("{}_summary_{}.png", slug, suffix))
                                     .add_filter("PNG Image", &["png"])
                                     .save_file()
                                 {
@@ -153,6 +167,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                         m,
                                         &def,
                                         APP_VERSION,
+                                        exp_theme,
                                     ) {
                                         Ok(()) => app.show_toast(format!(
                                             "Đã xuất ảnh: {}",
@@ -265,16 +280,18 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             });
                             ui.vertical(|ui| {
                                 ui.set_width(col_w);
-                                let (mm, iid) = draw_tempo_combo_card(app, ui, m);
+                                let (mm, iid, hid) = draw_tempo_combo_card(app, ui, m);
                                 if mm.is_some() { open_mod_for = mm; }
                                 if iid.is_some() { inspect_id = iid; }
+                                if hid.is_some() { hover_id = hid; }
                             });
                         });
                     } else {
                         draw_ether_pool_card(app, ui, m);
-                        let (mm, iid) = draw_tempo_combo_card(app, ui, m);
+                        let (mm, iid, hid) = draw_tempo_combo_card(app, ui, m);
                         if mm.is_some() { open_mod_for = mm; }
                         if iid.is_some() { inspect_id = iid; }
+                        if hid.is_some() { hover_id = hid; }
                     }
 
                     // 5) ĐÁNH GIÁ BUILD
@@ -311,6 +328,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
 
     if let Some(id) = inspect_id {
         app.select_wiki_mantra(&id);
+    } else if let Some(hid) = hover_id {
+        app.note_wiki_hover(WikiSelection::Mantra(hid));
     }
     if let Some(mm) = open_mod_for {
         app.open_mod_modal(&mm);
@@ -734,20 +753,27 @@ fn draw_ether_pool_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) 
             breakdown_line(ui, &tp, "Flaw · Deficient", "-20% regen", tp.accent_neg);
         }
 
-        let mut active_mods: Vec<&str> = Vec::new();
-        if app.state.neuro { active_mods.push("Neuroplasticity"); }
-        if app.state.im_blue { active_mods.push("Bluestone Boots"); }
-        if app.state.swimming { active_mods.push("Đang bơi"); }
-        if app.state.overload { active_mods.push("Neural Overload"); }
-        if app.state.magical_resolve { active_mods.push("Magical Resolve"); }
-        if app.state.keen_recovery { active_mods.push("Keen Recovery"); }
-        if app.state.ignore_wisp_ether { active_mods.push("Bỏ qua Wisp"); }
+        let mut active_mods: Vec<(&str, &str)> = Vec::new();
+        if app.state.neuro { active_mods.push(("Neuroplasticity", "Giảm 20% Ether cộng thêm từ Modifier.")); }
+        if app.state.im_blue { active_mods.push(("Bluestone Boots", "Blue Gem giảm 45% Ether.")); }
+        if app.state.swimming { active_mods.push(("Đang bơi", "Warped Blue Gem giảm 50% Ether.")); }
+        if app.state.overload { active_mods.push(("Neural Overload", "Cho phép 4 modifier cùng loại.")); }
+        if app.state.magical_resolve { active_mods.push(("Magical Resolve", "Hồi thêm Ether theo WLP khi bị đánh trúng.")); }
+        if app.state.keen_recovery { active_mods.push(("Keen Recovery", "Hoàn 100% E (200% nếu INT ≥ 55) khi M1 trúng sau feint.")); }
+        if app.state.cryonis_on_ice { active_mods.push(("Cryonis (băng)", "Giảm 40% Ether cho mantra Frostdraw khi đứng trên băng.")); }
+        if app.state.ignore_wisp_ether { active_mods.push(("Bỏ qua Wisp", "Không tính Wisp vào Combo / Chiêu nặng.")); }
+        for (nm, tip) in app.state.active_special_talents() {
+            if nm == "Cryonis" && app.state.cryonis_on_ice {
+                continue;
+            }
+            active_mods.push((nm, tip));
+        }
 
         if !active_mods.is_empty() {
             ui.add_space(3.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                for tag in active_mods {
+                for (tag, tip) in active_mods {
                     Frame::none()
                         .fill(tp.header_bg)
                         .stroke(Stroke::new(1.0_f32, tp.border_outer))
@@ -755,7 +781,9 @@ fn draw_ether_pool_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) 
                         .inner_margin(Margin::symmetric(6.0, 2.0))
                         .show(ui, |ui| {
                             ui.label(rt_bold(tag, 9.0, tp.header_text));
-                        });
+                        })
+                        .response
+                        .on_hover_text(tip);
                 }
             });
             ui.add_space(2.0);
@@ -779,7 +807,7 @@ fn draw_tempo_combo_card(
     app: &BalancerApp,
     ui: &mut egui::Ui,
     m: &BuildMetrics,
-) -> (Option<Mantra>, Option<String>) {
+) -> (Option<Mantra>, Option<String>, Option<String>) {
     let tp = pal();
     let regen = app.state.regen_per_sec();
     let light_cnt = m.costs.iter().filter(|(_, _, c)| c.final_cost < m.th_light).count();
@@ -790,6 +818,7 @@ fn draw_tempo_combo_card(
         .count();
     let mut open_mod_for: Option<Mantra> = None;
     let mut inspect_id: Option<String> = None;
+    let mut hover_id: Option<String> = None;
 
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
         ui.set_width(ui.available_width().max(200.0));
@@ -853,9 +882,22 @@ fn draw_tempo_combo_card(
                 let col_gem = 62.0;
                 let col_name = (inner_w - col_cost - col_edit - col_gem - 18.0).max(65.0);
 
+                let pred_row = Rect::from_min_size(ui.cursor().min, Vec2::new(row_w, 26.0));
+                let row_hovered = ui.rect_contains_pointer(pred_row);
+                if row_hovered {
+                    hover_id = Some(mm.id.clone());
+                }
+                let row_stroke = if row_hovered && app.show_wiki_sidebar {
+                    Stroke::new(1.1_f32, tp.accent_pos.linear_multiply(0.8))
+                } else if it.combo {
+                    Stroke::new(1.0_f32, tp.accent_warn.linear_multiply(0.55))
+                } else {
+                    Stroke::new(1.0_f32, tp.divider)
+                };
+
                 Frame::none()
                     .fill(if it.combo { tp.bg_warn } else { tp.bg_input })
-                    .stroke(Stroke::new(1.0_f32, if it.combo { tp.accent_warn.linear_multiply(0.55) } else { tp.divider }))
+                    .stroke(row_stroke)
                     .rounding(Rounding::same(tp.rounding))
                     .inner_margin(Margin::symmetric(7.0, 4.0))
                     .show(ui, |ui| {
@@ -865,13 +907,25 @@ fn draw_tempo_combo_card(
                             ui.allocate_ui_with_layout(Vec2::new(col_name, 17.0), Layout::left_to_right(Align::Center), |ui| {
                                 ui.set_width(col_name);
                                 let nm_lbl = if it.combo { format!("★ {}", mm.name) } else { mm.name.clone() };
+                                let mut nm_rt = rt_bold(
+                                    nm_lbl,
+                                    10.5,
+                                    if row_hovered && app.show_wiki_sidebar {
+                                        tp.accent_pos
+                                    } else {
+                                        tp.text_main
+                                    },
+                                );
+                                if row_hovered && app.show_wiki_sidebar {
+                                    nm_rt = nm_rt.underline();
+                                }
                                 if ui
                                     .add(
-                                        egui::Label::new(rt_bold(nm_lbl, 10.5, tp.text_main))
+                                        egui::Label::new(nm_rt)
                                             .truncate()
                                             .sense(Sense::click()),
                                     )
-                                    .on_hover_text("Bấm để mở trong Wiki Inspector")
+                                    .on_hover_text("Di chuột để xem trước Wiki • Bấm để ghim")
                                     .clicked()
                                 {
                                     inspect_id = Some(mm.id.clone());
@@ -913,7 +967,7 @@ fn draw_tempo_combo_card(
         }
     });
 
-    (open_mod_for, inspect_id)
+    (open_mod_for, inspect_id, hover_id)
 }
 
 fn draw_build_evaluation_card(

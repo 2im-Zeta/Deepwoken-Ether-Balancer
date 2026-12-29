@@ -27,6 +27,7 @@ pub struct OutfitDbEntry {
     pub shadow: f64,
     pub metal: f64,
     pub blood: f64,
+    pub ether_regen: i32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -207,20 +208,29 @@ pub fn gem_def(name: &str) -> GemDef {
 
 pub const OUTFIT_OPTIONS: &[(&str, i32)] = &[
     ("Khác / +0%", 0),
-    ("Ignition Deepdelver (+20%)", 20),
+    ("Justicar Neophyte / Familiar Knight (+10%)", 10),
+    ("Shock Corps / Inquisition Light (+15%)", 15),
+    ("Ignition Deepdelver / Authority Cmdr / Legion (+20%)", 20),
+    ("Vigil Sentinel / Titanslayer (+25%)", 25),
+    ("Titus's / Warder's / Jade Vigil (+30%)", 30),
     ("Khác (+35%)", 35),
-    ("Prophet's Cloak / Black Diver (+50%)", 50),
-    ("Cindergarb / Icebringer's (+75%)", 75),
-    ("Cao (+100%)", 100),
+    ("Familiar Arachnid's Cloak (+40%)", 40),
+    ("Cala-Mariner (+45%)", 45),
+    ("Prophet's Cloak / Black Diver / Ferryman (+50%)", 50),
+    ("Arachnid's Weave (+55%)", 55),
+    ("Cindergarb / Icebringer's / Sanguine (+75%)", 75),
+    ("Heretic's Memento / Cao (+100%)", 100),
 ];
 
-fn outfit_regen_by_name(name: &str) -> i32 {
-    match name {
-        "Cindergarb" | "Icebringer's Vestments" => 75,
-        "Black Diver" | "Prophet's Cloak" => 50,
-        "Ignition Deepdelver" => 20,
-        _ => 0,
+pub fn outfit_regen_by_name(name: &str) -> i32 {
+    if name.trim().is_empty() {
+        return 0;
     }
+    outfits_db()
+        .iter()
+        .find(|o| o.name.eq_ignore_ascii_case(name.trim()))
+        .map(|o| o.ether_regen)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -324,6 +334,24 @@ pub struct BuildState {
     #[serde(default)]
     pub bloodless_gank: bool,
     #[serde(default)]
+    pub songchant: i32,
+    #[serde(default = "default_80")]
+    pub bloodless_stat: i32,
+    #[serde(default)]
+    pub cryonis: bool,
+    #[serde(default)]
+    pub cryonis_on_ice: bool,
+    #[serde(default)]
+    pub world_without_song: bool,
+    #[serde(default)]
+    pub ether_absorption: bool,
+    #[serde(default)]
+    pub ether_overdrive: bool,
+    #[serde(default)]
+    pub ether_proselyte: bool,
+    #[serde(default)]
+    pub saints_overload: bool,
+    #[serde(default)]
     pub data_version: u32,
     #[serde(default)]
     pub notes: String,
@@ -344,6 +372,20 @@ pub struct BuildState {
     pub items: BTreeMap<String, ItemState>,
     #[serde(default)]
     pub equipment_summary: Option<crate::equipment::EquipmentSummary>,
+    #[serde(default)]
+    pub pre_shrine_stats: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub post_shrine_stats: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub has_pre_shrine: bool,
+    #[serde(default = "default_shrine_power")]
+    pub shrine_power: i32,
+    #[serde(default = "default_current_power")]
+    pub current_power: i32,
+    #[serde(default)]
+    pub scanned_talents: Vec<String>,
+    #[serde(default)]
+    pub manual_acquired_talents: std::collections::BTreeSet<String>,
 }
 
 fn default_true() -> bool {
@@ -352,6 +394,18 @@ fn default_true() -> bool {
 
 fn default_power() -> i32 {
     20
+}
+
+fn default_80() -> i32 {
+    80
+}
+
+fn default_shrine_power() -> i32 {
+    8
+}
+
+fn default_current_power() -> i32 {
+    1
 }
 
 impl Default for BuildState {
@@ -379,6 +433,15 @@ impl Default for BuildState {
             bloodless_brain: false,
             bloodless_nlk: false,
             bloodless_gank: false,
+            songchant: 0,
+            bloodless_stat: 80,
+            cryonis: false,
+            cryonis_on_ice: false,
+            world_without_song: false,
+            ether_absorption: false,
+            ether_overdrive: false,
+            ether_proselyte: false,
+            saints_overload: false,
             data_version: CURRENT_DATA_VERSION,
             notes: String::new(),
             power: 20,
@@ -390,6 +453,13 @@ impl Default for BuildState {
             tempo: 100,
             items: BTreeMap::new(),
             equipment_summary: None,
+            pre_shrine_stats: BTreeMap::new(),
+            post_shrine_stats: BTreeMap::new(),
+            has_pre_shrine: false,
+            shrine_power: 8,
+            current_power: 1,
+            scanned_talents: Vec::new(),
+            manual_acquired_talents: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -778,19 +848,54 @@ impl BuildState {
         (scaled_dmg.max(0.0) * 0.8 * nlk_mult * 0.3).min(self.bloodless_cap())
     }
 
+    pub fn active_special_talents(&self) -> Vec<(&'static str, &'static str)> {
+        let mut out = Vec::new();
+        if self.cryonis {
+            out.push(("Cryonis", "Giảm 40% Ether cho mantra Frostdraw khi đứng trên băng."));
+        }
+        if self.world_without_song {
+            out.push(("A World Without Song", "Mỗi 3 hit Wind Mantra proc Suffocating (4 hit nếu <75 Gale, 5 hit nếu <40)."));
+        }
+        if self.ether_absorption {
+            out.push(("Ether Absorption", "Hồi thêm Ether khi bị trúng sát thương từ Mantra địch."));
+        }
+        if self.ether_overdrive {
+            out.push(("Ether Overdrive", "+5% PEN và gỡ bỏ giới hạn 50% Mantra PEN."));
+        }
+        if self.ether_proselyte {
+            out.push(("Ether Proselyte", "Tăng +1 Level cho mantra hệ < Lv.5; đổi hệ theo Saint Stance."));
+        }
+        if self.saints_overload {
+            out.push(("Saint's Overload", "Sau khi xoay đủ stance: +15% scaling hệ và +10% hiệu quả Modifier."));
+        }
+        out
+    }
+
     pub fn bloodless_estimate(&self, m: &Mantra, it: &ItemState) -> Option<BloodlessEstimate> {
         let info = mantra_dmg_info(&m.id)?;
         let no_on_hit_wiki = info.no_on_hit;
         let can_proc = !no_on_hit_wiki && !matches!(m.mtype.as_str(), "Wisp" | "Support" | "Mobility");
         let mult_targets = if self.bloodless_gank { 2.0 } else { 1.0 };
-        let scaled_dmg = info.l5 * (1.0 + (info.scale / 1000.0) * 80.0) * mult_targets;
+        let stat = self.bloodless_stat.clamp(0, 100) as f64;
+        let sc = self.songchant.clamp(0, 6) as f64;
+        let scaled_base = if m.category == "Oath" {
+            info.l5 * (1.0 + sc * 0.02)
+        } else {
+            info.l5 * (1.0 + (info.scale / 1000.0) * stat * (1.0 + sc * 0.075))
+        };
+        let scaled_dmg = scaled_base * mult_targets;
         let heal_cap = self.bloodless_cap();
         let heal_hp = if can_proc {
             self.bloodless_heal_from_scaled(scaled_dmg)
         } else {
             0.0
         };
-        let raw_cost = self.calc_cost(it).raw_cost;
+        let base_c = self.mantra_cost(m, it);
+        let raw_cost = if self.cryonis_on_ice && m.category == "Frostdraw" {
+            (base_c.raw_cost as f64 * 0.60).round() as i32
+        } else {
+            base_c.raw_cost
+        };
         let blue_cost = (raw_cost as f64 * self.blue_gem_mult()).round() as i32;
         let blue_save = (raw_cost - blue_cost).max(0);
         let hp_per_ether = if blue_save > 0 {
@@ -809,6 +914,15 @@ impl BuildState {
             multi: info.multi,
             high_value,
         })
+    }
+
+    pub fn mantra_cost(&self, m: &Mantra, it: &ItemState) -> CostResult {
+        let mut c = self.calc_cost(it);
+        if self.cryonis_on_ice && m.category == "Frostdraw" {
+            let final_c = (c.final_cost as f64 * 0.60).round() as i32;
+            c.final_cost = final_c;
+        }
+        c
     }
 
     pub fn ensure_item(&mut self, m: &Mantra) -> &mut ItemState {
@@ -933,7 +1047,7 @@ impl BuildState {
 
             let combo_cost: i32 = combo_list
                 .iter()
-                .map(|m| self.calc_cost(&self.get_item(m)).final_cost)
+                .map(|m| self.mantra_cost(m, &self.get_item(m)).final_cost)
                 .sum();
 
             let mut heavy_list: Vec<(&Mantra, CostResult)> = mantras
@@ -941,7 +1055,7 @@ impl BuildState {
                 .filter(|m| selected_ids.contains(&m.id))
                 .map(|m| {
                     let it = self.get_item(m);
-                    (m, self.calc_cost(&it))
+                    (m, self.mantra_cost(m, &it))
                 })
                 .filter(|(_, c)| c.final_cost as f64 > max_ether as f64 * 0.25)
                 .collect();
@@ -980,7 +1094,7 @@ impl BuildState {
                         let it = self.get_item(m);
                         is_upgradable(&it) && !is_protected_bloodless(m, &it)
                     })
-                    .map(|m| (m, self.calc_cost(&self.get_item(m)).final_cost))
+                    .map(|m| (m, self.mantra_cost(m, &self.get_item(m)).final_cost))
                     .collect();
                 combo_candidates.sort_by(|a, b| b.1.cmp(&a.1));
                 to_blue = combo_candidates.first().map(|(m, _)| m.id.clone());
@@ -1002,7 +1116,7 @@ impl BuildState {
                             .bloodless_estimate(m, &it)
                             .map(|e| e.hp_per_ether)
                             .unwrap_or(0.0);
-                        let cost = self.calc_cost(&it).final_cost;
+                        let cost = self.mantra_cost(m, &it).final_cost;
                         (m, ratio, cost)
                     })
                     .collect();
@@ -1027,7 +1141,7 @@ impl BuildState {
                 let mut cl: Vec<(&Mantra, i32)> = combo_list
                     .iter()
                     .copied()
-                    .map(|m| (m, self.calc_cost(&self.get_item(m)).final_cost))
+                    .map(|m| (m, self.mantra_cost(m, &self.get_item(m)).final_cost))
                     .collect();
                 cl.sort_by(|a, b| b.1.cmp(&a.1));
                 cl.first().map(|(m, _)| m.id.clone())
@@ -1084,13 +1198,13 @@ impl BuildState {
         };
         let combo_cost: i32 = final_combo
             .iter()
-            .map(|m| self.calc_cost(&self.get_item(m)).final_cost)
+            .map(|m| self.mantra_cost(m, &self.get_item(m)).final_cost)
             .sum();
         let heavy_count = mantras
             .iter()
             .filter(|m| {
                 selected_ids.contains(&m.id)
-                    && self.calc_cost(&self.get_item(m)).final_cost as f64 > max_ether as f64 * 0.25
+                    && self.mantra_cost(m, &self.get_item(m)).final_cost as f64 > max_ether as f64 * 0.25
             })
             .count();
         let reached_target = combo_cost <= combo_budget && heavy_count <= heavy_limit;
@@ -1143,6 +1257,30 @@ impl BuildState {
         self.power = if raw_power > 0 { raw_power.clamp(1, 20) } else { 20 };
         self.vitality = num("/stats/traits/Vitality").clamp(0, 6);
         self.erud = num("/stats/traits/Erudition");
+        self.songchant = num("/stats/traits/Songchant").clamp(0, 6);
+
+        let max_att = obj
+            .pointer("/attributes/attunement")
+            .and_then(|v| v.as_object())
+            .map(|m| {
+                m.values()
+                    .filter_map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+                    .max()
+                    .unwrap_or(0) as i32
+            })
+            .unwrap_or(0);
+        let max_wep = obj
+            .pointer("/attributes/weapon")
+            .and_then(|v| v.as_object())
+            .map(|m| {
+                m.values()
+                    .filter_map(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+                    .max()
+                    .unwrap_or(0) as i32
+            })
+            .unwrap_or(0);
+        let best_stat = if max_att > 0 { max_att } else { max_wep };
+        self.bloodless_stat = if best_stat > 0 { best_stat.clamp(0, 100) } else { 80 };
 
         let outfit = obj
             .pointer("/stats/meta/Outfit")
@@ -1170,6 +1308,14 @@ impl BuildState {
                     .collect()
             })
             .unwrap_or_default();
+        let shrine_ext = crate::shrine::extract_shrine_from_builder_json(&obj);
+        self.pre_shrine_stats = shrine_ext.pre_shrine_stats;
+        self.post_shrine_stats = shrine_ext.post_shrine_stats;
+        self.has_pre_shrine = shrine_ext.has_pre_shrine;
+        if shrine_ext.has_pre_shrine {
+            self.shrine_power = shrine_ext.shrine_power;
+        }
+
         self.has_exoskeleton = self
             .imported_talents
             .iter()
@@ -1220,6 +1366,18 @@ impl BuildState {
                 })
             })
             .unwrap_or(false);
+        let has_tal = |needle: &str| -> bool {
+            self.imported_talents
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(needle))
+        };
+        self.cryonis = has_tal("Cryonis");
+        self.cryonis_on_ice = false;
+        self.world_without_song = has_tal("A World Without Song");
+        self.ether_absorption = has_tal("Ether Absorption");
+        self.ether_overdrive = has_tal("Ether Overdrive");
+        self.ether_proselyte = has_tal("Ether Proselyte");
+        self.saints_overload = has_tal("Saint's Overload");
         self.deficient = ["flaw1", "flaw2", "flaw3"].iter().any(|fk| {
             obj.pointer(&format!("/stats/{}", fk))
                 .and_then(|v| v.as_str())
@@ -1247,6 +1405,9 @@ impl BuildState {
                 "dash" => "agile dash",
                 "coral spear" => "coral burst",
                 "static flash clones" => "(static flash clones)",
+                "warden blades" => "wardens blades",
+                "judgement" => "judgment",
+                "shadow meteor" => "shadow meteors",
                 other => other,
             }
         }
@@ -1451,7 +1612,7 @@ mod tests {
     #[test]
     fn mantras_load_with_unique_ids() {
         let mantras = load_mantras();
-        assert_eq!(mantras.len(), 244);
+        assert_eq!(mantras.len(), 247);
         verify_mantras(&mantras).unwrap();
     }
 
@@ -1854,5 +2015,68 @@ mod tests {
         let d2 = s2.defensive_breakdown();
         // (6 * 1.0 + 1 * 0.81) / 7 = 0.972857 -> 2.7143% (additive would have been 2.8571%)
         assert!((d2.elem_dr_pct - (1.0 - (6.0 + 0.81) / 7.0) * 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn songchant_stat_cryonis_and_outfit_regen_work() {
+        let mantras = load_mantras();
+        // Outfit regen comes straight from data/outfits.json (no hardcoding!)
+        let err = serde_json::from_str::<Vec<OutfitDbEntry>>(OUTFITS_RAW).err();
+        assert!(err.is_none(), "data/outfits.json parse failed: {:?}", err);
+        assert!(outfits_db().len() >= 100);
+        assert_eq!(outfit_regen_by_name("Authority Commander"), 20);
+        assert_eq!(outfit_regen_by_name("Legion Centurion"), 20);
+        assert_eq!(outfit_regen_by_name("Pathfinder Arch-Sorcerer"), 50);
+        assert_eq!(outfit_regen_by_name("Prophet's Cloak"), 50);
+        assert_eq!(outfit_regen_by_name("Icebringer's Vestments"), 75);
+        assert_eq!(outfit_regen_by_name("Heretic's Memento"), 100);
+
+        // New mantras exist with Wiki ether costs
+        assert_eq!(mantras.iter().find(|m| m.name == "Bone Wisp").unwrap().base_ether, 100);
+        assert_eq!(mantras.iter().find(|m| m.name == "Ice Chains").unwrap().base_ether, 70);
+        assert_eq!(mantras.iter().find(|m| m.name == "Shadow Meteors").unwrap().base_ether, 70);
+        assert_eq!(mantras.iter().find(|m| m.name == "Slice n' Dice").unwrap().base_ether, 60);
+
+        // Cryonis reduces Frostdraw mantra cost by 40% when standing on ice
+        let ice = mantras.iter().find(|m| m.name == "Ice Carve").unwrap();
+        let gale = mantras.iter().find(|m| m.name == "Gale Lunge").unwrap();
+        let mut s = BuildState::default();
+        let it_ice = ItemState::from_mantra(ice);
+        let it_gale = ItemState::from_mantra(gale);
+        let normal_ice = s.mantra_cost(ice, &it_ice).final_cost;
+        let normal_gale = s.mantra_cost(gale, &it_gale).final_cost;
+        s.cryonis_on_ice = true;
+        assert_eq!(
+            s.mantra_cost(ice, &it_ice).final_cost,
+            (normal_ice as f64 * 0.60).round() as i32
+        );
+        // Non-Frostdraw unchanged
+        assert_eq!(s.mantra_cost(gale, &it_gale).final_cost, normal_gale);
+
+        // Bloodless scales up with Songchant and bloodless_stat
+        let fire = mantras.iter().find(|m| m.name == "Burning Servants").unwrap();
+        let it_f = ItemState::from_mantra(fire);
+        s.bloodless_stat = 40;
+        s.songchant = 0;
+        let low = s.bloodless_estimate(fire, &it_f).unwrap().heal_hp;
+        s.bloodless_stat = 100;
+        s.songchant = 6;
+        let high = s.bloodless_estimate(fire, &it_f).unwrap().heal_hp;
+        assert!(high >= low);
+
+        // Aliases: Warden Blades -> Warden's Blades, Shadow Meteor -> Shadow Meteors
+        let mut si = BuildState::default();
+        let sample = r#"{
+            "stats": { "buildName": "Alias2", "traits": { "Songchant": 6, "Erudition": 2 }, "meta": { "Outfit": "Authority Commander" } },
+            "attributes": { "base": {}, "attunement": { "Frostdraw": 90 } },
+            "talents": ["Cryonis", "Ether Overdrive"],
+            "mantras": ["Warden Blades", "Shadow Meteor", "Bone Wisp"]
+        }"#;
+        let (_, matched, total) = si.import_builder_json(sample, &mantras).unwrap();
+        assert_eq!((matched, total), (3, 3));
+        assert_eq!(si.outfit_regen, 20);
+        assert_eq!(si.songchant, 6);
+        assert_eq!(si.bloodless_stat, 90);
+        assert!(si.cryonis && si.ether_overdrive);
     }
 }

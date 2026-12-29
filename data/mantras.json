@@ -3693,5 +3693,50 @@
         "recommendedGems":  "Bloodless",
         "defaultGem":  "Bloodless",
         "note":  ""
+    },
+    {
+        "id":  "monster::bone_wisp",
+        "name":  "Bone Wisp",
+        "category":  "Monster",
+        "section":  "MONSTER MANTRAS",
+        "type":  "Wisp",
+        "baseEther":  100,
+        "defaultMods":  {
+
+                        },
+        "defaultSpark":  "None",
+        "recommendedGems":  "Blue",
+        "defaultGem":  "None",
+        "note":  "3 charges (5 w/ Bone Ring), nhận từ Carrion ở Castle Light"
+    },
+    {
+        "id":  "frostdraw::ice_chains",
+        "name":  "Ice Chains",
+        "category":  "Frostdraw",
+        "section":  "COMBAT MANTRAS",
+        "type":  "Combat",
+        "baseEther":  70,
+        "defaultMods":  {
+
+                        },
+        "defaultSpark":  "None",
+        "recommendedGems":  "Blue / Bloodless",
+        "defaultGem":  "Blue",
+        "note":  ""
+    },
+    {
+        "id":  "shadowcast::shadow_meteors",
+        "name":  "Shadow Meteors",
+        "category":  "Shadowcast",
+        "section":  "COMBAT MANTRAS",
+        "type":  "Combat",
+        "baseEther":  70,
+        "defaultMods":  {
+
+                        },
+        "defaultSpark":  "None",
+        "recommendedGems":  "Blue / Bloodless",
+        "defaultGem":  "Blue",
+        "note":  ""
     }
 ]

@@ -32,7 +32,7 @@ impl SnapshotStats {
             if !it.selected {
                 continue;
             }
-            let c = s.calc_cost(&it).final_cost;
+            let c = s.mantra_cost(m, &it).final_cost;
             map.insert(m.id.clone(), (m.name.clone(), it.gem.clone(), c));
             if !(s.ignore_wisp_ether && m.mtype == "Wisp") {
                 combat_costs.push(c);

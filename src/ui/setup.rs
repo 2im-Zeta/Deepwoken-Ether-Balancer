@@ -31,6 +31,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             stat_drag(ui, "CHA", &mut app.state.cha_stat, 0..=100, 64.0);
                             stat_drag(ui, "WLP", &mut app.state.wlp_stat, 0..=100, 64.0);
                             stat_drag(ui, "Erudition", &mut app.state.erud, 0..=6, 64.0);
+                            stat_drag(ui, "Songchant", &mut app.state.songchant, 0..=6, 68.0);
                             stat_drag(ui, "Equip E", &mut app.state.equip_ether, 0..=400, 70.0);
                             stat_drag(ui, "Sanity → E", &mut app.state.equip_sanity, 0..=200, 70.0);
 
@@ -137,6 +138,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                             (6, "Deficient (Flaw)", "Giảm 20% tốc độ hồi Ether tổng thể."),
                             (7, "Keen Recovery", "M1 trúng sau feint hoàn 100% E (≥55 INT hoàn 200%)."),
                             (8, "Bỏ qua Wisp", "Wisp dùng ngoài combat nên không tính vào Ether/Combo."),
+                            (9, "Cryonis (trên băng)", "Giảm 40% Ether cho mantra Frostdraw khi đứng trên băng."),
                         ];
 
                         egui::Grid::new("setup_toggles_grid")
@@ -155,7 +157,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                         5 => &mut app.state.magical_resolve,
                                         6 => &mut app.state.deficient,
                                         7 => &mut app.state.keen_recovery,
-                                        _ => &mut app.state.ignore_wisp_ether,
+                                        8 => &mut app.state.ignore_wisp_ether,
+                                        _ => &mut app.state.cryonis_on_ice,
                                     };
                                     toggle_tile(ui, val, title, desc, col_w);
                                     if (i + 1) % cols == 0 {
@@ -163,6 +166,27 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                     }
                                 }
                             });
+
+                        let special = app.state.active_special_talents();
+                        if !special.is_empty() {
+                            wiki_divider(ui, &tp);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(rt_bold("TALENT ĐẶC BIỆT ĐÃ NHẬN:", 9.5, tp.text_dim));
+                                for (name, tip) in special {
+                                    Frame::none()
+                                        .fill(tp.header_bg)
+                                        .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                                        .rounding(Rounding::same(tp.rounding))
+                                        .inner_margin(Margin::symmetric(7.0, 2.0))
+                                        .show(ui, |ui| {
+                                            ui.label(rt_bold(name, 9.5, tp.header_text));
+                                        })
+                                        .response
+                                        .on_hover_text(tip);
+                                }
+                            });
+                        }
 
                         if prev_overload && !app.state.overload {
                             let over_caps = app.state.over_cap_modifiers(&app.mantras);

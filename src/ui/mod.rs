@@ -1,6 +1,8 @@
 pub mod compare;
 pub mod mantras;
+pub mod modals;
 pub mod setup;
+pub mod shrine;
 pub mod simulator;
 pub mod summary;
 
@@ -13,6 +15,7 @@ pub enum AppTab {
     Mantras,
     Simulator,
     Summary,
+    Shrine,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +65,7 @@ impl BuildMetrics {
             .filter_map(|m| {
                 let it = app.state.get_item(m);
                 if it.selected {
-                    let c = app.state.calc_cost(&it);
+                    let c = app.state.mantra_cost(m, &it);
                     Some((m.clone(), it, c))
                 } else {
                     None
@@ -92,7 +95,7 @@ impl BuildMetrics {
         let total_cost: i32 = costs.iter().map(|(_, _, c)| c.final_cost).sum();
         let combo_cost: i32 = active_combo
             .iter()
-            .map(|m| app.state.calc_cost(&app.state.get_item(m)).final_cost)
+            .map(|m| app.state.mantra_cost(m, &app.state.get_item(m)).final_cost)
             .sum();
         let avg_cost = if !costs.is_empty() {
             (total_cost as f64 / costs.len() as f64).round() as i32
@@ -476,7 +479,7 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
 /// Full-width connected horizontal tab bar modeled directly after deepwoken.co's builder tabs.
 pub fn draw_tab_bar(app: &mut BalancerApp, ui: &mut egui::Ui, sel_count: usize) {
     let tp = pal();
-    let tabs: [(AppTab, String, &'static str); 4] = [
+    let tabs: [(AppTab, String, &'static str); 5] = [
         (AppTab::Setup, "Setup".to_string(), "Build & Chỉ số nhân vật"),
         (
             AppTab::Mantras,
@@ -485,10 +488,12 @@ pub fn draw_tab_bar(app: &mut BalancerApp, ui: &mut egui::Ui, sel_count: usize) 
         ),
         (AppTab::Simulator, "Simulator".to_string(), "Mô phỏng Combo, Tempo, Feint & Bloodless"),
         (AppTab::Summary, "Summary".to_string(), "Tổng kết Build kiểu Deepwoken Builder"),
+        (AppTab::Shrine, "Shrine".to_string(), "Shrine of Order Talent Checker & Checklist"),
     ];
 
     let total_w = ui.available_width().max(240.0);
-    let tab_w = total_w / tabs.len() as f32;
+    let tab_count = tabs.len();
+    let tab_w = total_w / tab_count as f32;
     let tab_h = 34.0;
 
     let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, tab_h), Sense::hover());
@@ -506,7 +511,7 @@ pub fn draw_tab_bar(app: &mut BalancerApp, ui: &mut egui::Ui, sel_count: usize) 
     for (i, (tab, label, tip)) in tabs.into_iter().enumerate() {
         let active = app.active_tab == tab;
         let x0 = bar_rect.left() + i as f32 * tab_w;
-        let x1 = if i + 1 == 4 { bar_rect.right() } else { x0 + tab_w };
+        let x1 = if i + 1 == tab_count { bar_rect.right() } else { x0 + tab_w };
         let trect = Rect::from_min_max(Pos2::new(x0, bar_rect.top()), Pos2::new(x1, bar_rect.bottom()));
 
         let resp = ui
@@ -607,18 +612,33 @@ pub fn draw_wiki_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
     let tp = pal();
     let mut open_mod_for: Option<Mantra> = None;
 
-    // Dark emerald top header strip ("WIKI" + close)
+    let active_wiki = app.active_wiki_selection();
+    let is_previewing = app.wiki_is_previewing();
+
+    // Dark emerald top header strip ("WIKI" + preview badge + Pin/Unpin + close)
     Frame::none()
         .fill(tp.header_bg)
         .stroke(Stroke::new(1.0_f32, tp.border_outer))
-        .inner_margin(Margin::symmetric(10.0, 8.0))
+        .inner_margin(Margin::symmetric(10.0, 7.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
                 let (ir, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
                 paint_icon(ui.painter(), ir, IconKind::Box, tp.header_text);
                 ui.label(rt_bold("WIKI", 12.0, tp.header_text));
+                if is_previewing {
+                    Frame::none()
+                        .fill(tp.accent_soft)
+                        .stroke(Stroke::new(1.0_f32, tp.accent_pos.linear_multiply(0.7)))
+                        .rounding(Rounding::same(tp.rounding))
+                        .inner_margin(Margin::symmetric(5.0, 1.0))
+                        .show(ui, |ui| {
+                            ui.label(rt_bold("XEM TRƯỚC", 8.5, tp.accent_pos));
+                        });
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     if ui
                         .add(
                             egui::Button::new(rt_bold("×", 13.0, tp.header_text_muted))
@@ -630,6 +650,50 @@ pub fn draw_wiki_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
                         .clicked()
                     {
                         app.show_wiki_sidebar = false;
+                    }
+                    let pin_bg = if app.wiki_locked {
+                        tp.accent_warn
+                    } else if is_previewing {
+                        tp.bg_pos
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let pin_fg = if app.wiki_locked {
+                        tp.text_on_accent
+                    } else if is_previewing {
+                        tp.accent_pos
+                    } else {
+                        tp.header_text_muted
+                    };
+                    let pin_border = if app.wiki_locked {
+                        tp.accent_warn
+                    } else if is_previewing {
+                        tp.accent_pos.linear_multiply(0.7)
+                    } else {
+                        Color32::from_rgb(76, 84, 78)
+                    };
+                    let pin_lbl = if app.wiki_locked { "Bỏ ghim" } else { "Ghim" };
+                    let pin_tip = if app.wiki_locked {
+                        "Đang khóa cố định — bấm để bỏ ghim và cho phép di chuột xem trước"
+                    } else if is_previewing {
+                        "Bấm để ghim cố định mục đang xem trước"
+                    } else {
+                        "Khóa cố định mục hiện tại (di chuột dòng khác sẽ không đổi nội dung)"
+                    };
+                    let has_item = active_wiki != WikiSelection::None;
+                    if ui
+                        .add_enabled(
+                            has_item,
+                            egui::Button::new(rt_bold(pin_lbl, 9.5, pin_fg))
+                                .fill(pin_bg)
+                                .stroke(Stroke::new(1.0_f32, pin_border))
+                                .rounding(Rounding::same(tp.rounding))
+                                .min_size(Vec2::new(0.0, 20.0)),
+                        )
+                        .on_hover_text(pin_tip)
+                        .clicked()
+                    {
+                        app.toggle_wiki_lock();
                     }
                 });
             });
@@ -742,7 +806,7 @@ pub fn draw_wiki_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 if lbl.is_empty() {
                     continue;
                 }
-                let active = app.wiki_selection == sel;
+                let active = active_wiki == sel;
                 if ui
                     .add(
                         egui::Button::new(RichText::new(lbl).size(9.5).color(if active { tp.header_text } else { tp.text_main }))
@@ -754,6 +818,8 @@ pub fn draw_wiki_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
                     .clicked()
                 {
                     app.wiki_selection = sel;
+                    app.wiki_preview = None;
+                    app.wiki_hover_candidate = None;
                 }
             }
         });
@@ -768,7 +834,7 @@ pub fn draw_wiki_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let inner_w = ui.available_width().max(180.0);
-            match app.wiki_selection.clone() {
+            match active_wiki.clone() {
                 WikiSelection::Mantra(mid) => {
                     if let Some(m) = app.mantras.iter().find(|x| x.id == mid).cloned() {
                         if draw_wiki_mantra_inspector(app, ui, &m, inner_w) {
@@ -809,7 +875,7 @@ fn draw_wiki_mantra_inspector(
 ) -> bool {
     let tp = pal();
     let mut it = app.state.get_item(m);
-    let cost = app.state.calc_cost(&it);
+    let cost = app.state.mantra_cost(m, &it);
     let (lvl, lvl_label, pct) = CostLevel::classify(cost.final_cost, app.state.max_ether());
     let gd = gem_def(&it.gem);
     let mut open_mod = false;
@@ -904,6 +970,9 @@ fn draw_wiki_mantra_inspector(
             if it.gem == "None" { "—".to_string() } else { format!("{} (×{:.2})", it.gem, cost.gem_mult) },
             gem_text_color(gd.fg, &tp),
         );
+        if app.state.cryonis_on_ice && m.category == "Frostdraw" {
+            wiki_stat_row(ui, "Cryonis (trên băng)", "×0.60 (−40% E)", tp.accent_info);
+        }
         wiki_divider(ui, &tp);
         Frame::none()
             .fill(cost_bg)
@@ -962,7 +1031,12 @@ fn draw_wiki_mantra_inspector(
             } else if !be.can_proc {
                 ui.label(RichText::new("Chiêu hỗ trợ/di chuyển — ưu tiên Blue Gem.").size(10.5).color(tp.text_muted));
             } else {
-                wiki_stat_row(ui, "Bloodless hồi (Lv.5)", format!("{:.1} / {:.0} HP", be.heal_hp, be.heal_cap), tp.accent_pos);
+                wiki_stat_row(
+                    ui,
+                    format!("Bloodless (Lv.5, {} stat)", app.state.bloodless_stat),
+                    format!("{:.1} / {:.0} HP", be.heal_hp, be.heal_cap),
+                    tp.accent_pos,
+                );
                 wiki_stat_row(ui, "Blue tiết kiệm", format!("-{} E", be.blue_save), tp.accent_info);
                 wiki_stat_row(
                     ui,
@@ -1062,6 +1136,7 @@ pub fn draw_equipment_card(app: &mut BalancerApp, ui: &mut egui::Ui) {
     };
     let tp = pal();
     let prev_sel = app.selected_equip_idx;
+    let mut hovered_eq: Option<usize> = None;
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(12.0), |ui| {
         ui.set_width(ui.available_width().max(240.0));
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -1123,25 +1198,28 @@ pub fn draw_equipment_card(app: &mut BalancerApp, ui: &mut egui::Ui) {
         }
 
         wiki_divider(ui, &tp);
-        draw_equipment_wiki_browser(ui, &eq_sum, &mut app.selected_equip_idx, "inline");
+        hovered_eq = draw_equipment_wiki_browser(ui, &eq_sum, &mut app.selected_equip_idx, "inline");
     });
 
     if app.selected_equip_idx != prev_sel {
         app.select_wiki_equipment(app.selected_equip_idx);
+    } else if let Some(hi) = hovered_eq {
+        app.note_wiki_hover(WikiSelection::Equipment(hi));
     }
 }
 
 /// Master-detail Wiki-style Equipment browser modeled directly after deepwoken.co's Wiki drawer.
+/// Returns the currently hovered equipment index (if any) so callers can drive live Wiki hover preview.
 pub fn draw_equipment_wiki_browser(
     ui: &mut egui::Ui,
     eq_sum: &equipment::EquipmentSummary,
     selected_idx: &mut usize,
     id_prefix: &str,
-) {
+) -> Option<usize> {
     let tp = pal();
     if eq_sum.items.is_empty() {
         ui.label(RichText::new("Chưa có dữ liệu equipment.").size(11.5).color(tp.text_dim));
-        return;
+        return None;
     }
     if *selected_idx >= eq_sum.items.len() {
         *selected_idx = 0;
@@ -1152,24 +1230,28 @@ pub fn draw_equipment_wiki_browser(
     let gap = 12.0;
     let left_w = if two_pane { (total_w * 0.56).clamp(300.0, 620.0) } else { total_w };
     let right_w = if two_pane { (total_w - left_w - gap).max(250.0) } else { total_w };
+    let mut hovered_idx = None;
 
     if two_pane {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             ui.vertical(|ui| {
                 ui.set_width(left_w);
-                draw_equipment_slot_grid(ui, eq_sum, selected_idx, left_w, id_prefix);
+                hovered_idx = draw_equipment_slot_grid(ui, eq_sum, selected_idx, left_w, id_prefix);
             });
             ui.vertical(|ui| {
                 ui.set_width(right_w);
-                draw_wiki_item_inspector(ui, &eq_sum.items[*selected_idx], right_w);
+                let show_idx = hovered_idx.unwrap_or(*selected_idx);
+                draw_wiki_item_inspector(ui, &eq_sum.items[show_idx], right_w);
             });
         });
     } else {
-        draw_equipment_slot_grid(ui, eq_sum, selected_idx, left_w, id_prefix);
+        hovered_idx = draw_equipment_slot_grid(ui, eq_sum, selected_idx, left_w, id_prefix);
         ui.add_space(10.0);
-        draw_wiki_item_inspector(ui, &eq_sum.items[*selected_idx], right_w);
+        let show_idx = hovered_idx.unwrap_or(*selected_idx);
+        draw_wiki_item_inspector(ui, &eq_sum.items[show_idx], right_w);
     }
+    hovered_idx
 }
 
 fn draw_equipment_slot_grid(
@@ -1178,11 +1260,12 @@ fn draw_equipment_slot_grid(
     selected_idx: &mut usize,
     width: f32,
     id_prefix: &str,
-) {
+) -> Option<usize> {
     let tp = pal();
     let cols = if width >= 430.0 { 3 } else if width >= 280.0 { 2 } else { 1 };
     let gap = 6.0;
     let cell_w = ((width - gap * (cols - 1) as f32) / cols as f32).max(100.0);
+    let mut hovered_idx: Option<usize> = None;
 
     egui::Grid::new(("eq_wiki_grid", id_prefix))
         .num_columns(cols)
@@ -1193,14 +1276,36 @@ fn draw_equipment_slot_grid(
             for (i, item) in eq_sum.items.iter().enumerate() {
                 let active = *selected_idx == i;
                 let (rar_fg, _) = rarity_colors(&item.rarity, &tp);
+                let pred_tile = Rect::from_min_size(ui.cursor().min, Vec2::new(cell_w, 78.0));
+                let is_hovered = ui.rect_contains_pointer(pred_tile);
                 let fill = if active { tp.header_bg } else { tp.bg_input };
                 let stroke = if active {
                     Stroke::new(1.5_f32, tp.border_outer)
+                } else if is_hovered {
+                    Stroke::new(1.25_f32, tp.accent_pos)
                 } else {
                     Stroke::new(1.0_f32, tp.border_inner)
                 };
 
                 let inner_w = (cell_w - 16.0).max(74.0);
+                let name_rt = {
+                    let base = rt_bold(
+                        &item.name,
+                        11.0,
+                        if active {
+                            tp.header_text
+                        } else if is_hovered {
+                            tp.accent_pos
+                        } else {
+                            tp.text_main
+                        },
+                    );
+                    if is_hovered && !active {
+                        base.underline()
+                    } else {
+                        base
+                    }
+                };
                 let resp = Frame::none()
                     .fill(fill)
                     .stroke(stroke)
@@ -1216,14 +1321,7 @@ fn draw_equipment_slot_grid(
                                     .size(9.0)
                                     .color(if active { tp.header_text_muted } else { tp.text_dim }),
                             );
-                            ui.add(
-                                egui::Label::new(rt_bold(
-                                    &item.name,
-                                    11.0,
-                                    if active { tp.header_text } else { tp.text_main },
-                                ))
-                                .truncate(),
-                            );
+                            ui.add(egui::Label::new(name_rt).truncate());
                             if !item.rolled_pips.is_empty() {
                                 ui.horizontal(|ui| {
                                     let n = item.rolled_pips.len();
@@ -1245,8 +1343,12 @@ fn draw_equipment_slot_grid(
                         });
                     })
                     .response
-                    .interact(Sense::click());
+                    .interact(Sense::click())
+                    .on_hover_text("Di chuột để xem trước Wiki • Bấm để ghim");
 
+                if resp.hovered() || is_hovered {
+                    hovered_idx = Some(i);
+                }
                 if resp.clicked() {
                     *selected_idx = i;
                 }
@@ -1255,6 +1357,7 @@ fn draw_equipment_slot_grid(
                 }
             }
         });
+    hovered_idx
 }
 
 pub fn draw_wiki_item_inspector(ui: &mut egui::Ui, item: &equipment::EquippedItemSummary, width: f32) {

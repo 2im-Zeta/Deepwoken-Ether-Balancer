@@ -227,6 +227,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
     let mut modal_open_idx: Option<usize> = None;
     let mut inspect_id: Option<String> = None;
+    let mut hover_id: Option<String> = None;
+    let active_wiki = app.active_wiki_selection();
     let row_h = 56.0;
 
     ScrollArea::vertical()
@@ -240,9 +242,14 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 let mut it = app.state.get_item(&m);
                 let mut changed = false;
 
-                let cost = app.state.calc_cost(&it);
+                let cost = app.state.mantra_cost(&m, &it);
                 let (lvl, lvl_label, pct) = CostLevel::classify(cost.final_cost, max_ether);
-                let is_inspected = matches!(&app.wiki_selection, WikiSelection::Mantra(id) if id == &m.id);
+                let is_inspected = matches!(&active_wiki, WikiSelection::Mantra(id) if id == &m.id);
+                let pred_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(total_w, row_h));
+                let row_hovered = ui.rect_contains_pointer(pred_rect);
+                if row_hovered {
+                    hover_id = Some(m.id.clone());
+                }
 
                 let row_bg = if it.selected && it.combo {
                     tp.bg_row_combo
@@ -255,6 +262,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 };
                 let row_stroke = if is_inspected {
                     Stroke::new(1.5_f32, tp.border_outer)
+                } else if row_hovered && app.show_wiki_sidebar {
+                    Stroke::new(1.1_f32, tp.accent_pos.linear_multiply(0.75))
                 } else {
                     Stroke::new(0.8_f32, tp.divider)
                 };
@@ -321,21 +330,24 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                     ui.set_width(name_w);
                                     ui.set_max_width(name_w);
                                     ui.spacing_mut().item_spacing.y = 2.0;
+                                    let name_col = if row_hovered && app.show_wiki_sidebar {
+                                        tp.accent_pos
+                                    } else if it.selected || is_inspected {
+                                        tp.text_main
+                                    } else {
+                                        tp.text_muted
+                                    };
+                                    let mut name_rt = rt_bold(&m.name, 12.5, name_col);
+                                    if row_hovered && app.show_wiki_sidebar {
+                                        name_rt = name_rt.underline();
+                                    }
                                     let nresp = ui
                                         .add(
-                                            egui::Label::new(rt_bold(
-                                                &m.name,
-                                                12.5,
-                                                if it.selected || is_inspected {
-                                                    tp.text_main
-                                                } else {
-                                                    tp.text_muted
-                                                },
-                                            ))
-                                            .truncate()
-                                            .sense(Sense::click()),
+                                            egui::Label::new(name_rt)
+                                                .truncate()
+                                                .sense(Sense::click()),
                                         )
-                                        .on_hover_text("Bấm để xem chi tiết trong Wiki Inspector bên phải");
+                                        .on_hover_text("Di chuột để xem trước Wiki • Bấm để ghim vào Wiki Inspector");
                                     if nresp.clicked() {
                                         inspect_id = Some(m.id.clone());
                                     }
@@ -457,7 +469,9 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                             "Chiêu hỗ trợ/di chuyển — nên ưu tiên Blue Gem".to_string()
                                         } else {
                                             format!(
-                                                "Bloodless ước tính (Lv.5, 80 stat{}): ~{:.1}/{:.0} HP (-20% dmg)\nBlue tiết kiệm: {} E → {:.2} HP/E{}",
+                                                "Bloodless ước tính (Lv.5, {} stat, SC {}{}): ~{:.1}/{:.0} HP (-20% dmg)\nBlue tiết kiệm: {} E → {:.2} HP/E{}",
+                                                app.state.bloodless_stat,
+                                                app.state.songchant,
                                                 if app.state.bloodless_gank { ", Gank 2+" } else { "" },
                                                 be.heal_hp,
                                                 be.heal_cap,
@@ -541,6 +555,8 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
     if let Some(id) = inspect_id {
         app.select_wiki_mantra(&id);
+    } else if let Some(hid) = hover_id {
+        app.note_wiki_hover(WikiSelection::Mantra(hid));
     }
     if let Some(idx) = modal_open_idx {
         let m = app.mantras[idx].clone();

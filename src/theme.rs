@@ -1,4 +1,7 @@
-use eframe::egui::{self, Color32, Frame, Margin, Pos2, Rect, Rounding, Sense, Stroke};
+use eframe::egui::{
+    self, Color32, ColorImage, Frame, Margin, Pos2, Rect, Rounding, Sense, Stroke, TextureHandle,
+    TextureOptions,
+};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -204,21 +207,16 @@ impl ThemeConfig {
                 bg_app: c_a(self.bg_base, canvas_alpha),
                 bg_panel: c_a(header_card_rgb, panel_alpha),
                 bg_panel_solid: c(card_rgb),
-                bg_config: c_a(dark_bar_rgb, panel_alpha),
                 bg_card: c_a(card_rgb, alpha),
-                bg_card_solid: c(card_rgb),
                 bg_input: c_a(input_rgb, if has_media { alpha.max(225) } else { 255 }),
                 bg_row_alt: c_a(row_alt_rgb, alpha),
                 bg_row_sel: c_a(row_sel_rgb, alpha.max(215)),
                 bg_row_combo: c_a(row_combo_rgb, alpha.max(220)),
-                border: c(inner_border_rgb),
                 border_strong: c(outer_border_rgb),
                 border_outer: c(outer_border_rgb),
                 border_inner: c(inner_border_rgb),
                 divider: c(divider_rgb),
-                accent: c(self.accent),
                 accent_soft: c_a(accent_soft_rgb, if has_media { 235 } else { 255 }),
-                accent_alt: c(self.accent_alt),
                 header_bg: c_a(dark_bar_rgb, if has_media { alpha.max(228) } else { 255 }),
                 header_text: c([236, 232, 217]),       // #ECE8D9
                 header_text_muted: c([213, 208, 190]), // #D5D0BE
@@ -253,21 +251,16 @@ impl ThemeConfig {
                 bg_app: c_a(self.bg_base, canvas_alpha),
                 bg_panel: c_a(panel_rgb, panel_alpha),
                 bg_panel_solid: c(panel_rgb),
-                bg_config: c_a(config_rgb, panel_alpha),
                 bg_card: c_a(self.surface, alpha),
-                bg_card_solid: c(self.surface),
                 bg_input: c_a(input_rgb, if has_media { alpha.max(210) } else { 255 }),
                 bg_row_alt: c_a(alt_rgb, alpha),
                 bg_row_sel: c_a(row_sel_rgb, alpha.max(195)),
                 bg_row_combo: c_a(row_combo_rgb, alpha.max(205)),
-                border: c(border_rgb),
                 border_strong: c(border_strong_rgb),
                 border_outer: c(border_strong_rgb),
                 border_inner: c(border_rgb),
                 divider: c(border_rgb),
-                accent: c(self.accent),
                 accent_soft: c_a(accent_soft_rgb, if has_media { 225 } else { 255 }),
-                accent_alt: c(self.accent_alt),
                 header_bg: c_a(config_rgb, if has_media { alpha.max(220) } else { 255 }),
                 header_text: c([226, 232, 240]),
                 header_text_muted: c([148, 163, 184]),
@@ -296,26 +289,16 @@ pub struct ThemePalette {
     pub bg_app: Color32,
     pub bg_panel: Color32,
     pub bg_panel_solid: Color32,
-    #[allow(dead_code)]
-    pub bg_config: Color32,
     pub bg_card: Color32,
-    #[allow(dead_code)]
-    pub bg_card_solid: Color32,
     pub bg_input: Color32,
     pub bg_row_alt: Color32,
     pub bg_row_sel: Color32,
     pub bg_row_combo: Color32,
-    #[allow(dead_code)]
-    pub border: Color32,
     pub border_strong: Color32,
     pub border_outer: Color32,
     pub border_inner: Color32,
     pub divider: Color32,
-    #[allow(dead_code)]
-    pub accent: Color32,
     pub accent_soft: Color32,
-    #[allow(dead_code)]
-    pub accent_alt: Color32,
     pub header_bg: Color32,
     pub header_text: Color32,
     pub header_text_muted: Color32,
@@ -334,6 +317,151 @@ pub struct ThemePalette {
     pub accent_info: Color32,
 }
 
+#[derive(Clone)]
+struct ProceduralTextures {
+    dark_canvas: TextureHandle,
+    parchment_grain: TextureHandle,
+}
+
+#[inline]
+fn hash_u32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+/// Generates a seamless 128x128 dark filigree/diamond lattice overlay with subtle micro-noise.
+fn build_dark_canvas_tile() -> ColorImage {
+    const S: usize = 128;
+    let mut pixels = Vec::with_capacity(S * S);
+    for y in 0..S {
+        for x in 0..S {
+            let n = (hash_u32(
+                (y as u32).wrapping_mul(374_761_393) ^ (x as u32).wrapping_mul(668_265_263),
+            ) & 0xFF) as i32;
+            let noise_a = ((n % 7) - 3).max(0) as u8; // subtle 0..3 alpha variation
+
+            // Tileable 32x32 diamond lattice (4 repeats per 128px tile)
+            let mx = (x % 32) as i32;
+            let my = (y % 32) as i32;
+            let dist = (mx - 16).abs() + (my - 16).abs();
+            let is_line = dist == 15 || dist == 16;
+            let is_inner_diamond = dist == 5;
+            let is_dot = dist <= 1;
+
+            let (r, g, b, a) = if is_line {
+                (170u8, 188u8, 174u8, 12u8) // ~4.7% subtle emerald-sage lattice
+            } else if is_inner_diamond {
+                (180u8, 195u8, 178u8, 9u8)  // ~3.5% filigree accent
+            } else if is_dot {
+                (196u8, 204u8, 184u8, 14u8) // tiny center diamond dot
+            } else {
+                (210u8, 218u8, 205u8, noise_a)
+            };
+            pixels.push(Color32::from_rgba_unmultiplied(r, g, b, a));
+        }
+    }
+    ColorImage {
+        size: [S, S],
+        pixels,
+    }
+}
+
+/// Generates a seamless 128x128 aged parchment micro-grain overlay (+/-3..5 RGB + faint scratches).
+fn build_parchment_grain_tile() -> ColorImage {
+    const S: usize = 128;
+    let mut pixels = Vec::with_capacity(S * S);
+    for y in 0..S {
+        // Horizontal fiber drift (very faint warm paper streaks)
+        let streak_h = hash_u32((y as u32).wrapping_mul(92_821).wrapping_add(17)) & 0xFF;
+        let streak_on = streak_h == 13 || streak_h == 77 || streak_h == 191 || streak_h == 230;
+        for x in 0..S {
+            let h = hash_u32(
+                (y as u32).wrapping_mul(1_597_334_677) ^ (x as u32).wrapping_mul(3_812_015_801),
+            );
+            let grain = (h & 0x0F) as i32; // 0..15
+            let dark_speck = (h >> 8) & 0xFF;
+
+            let (r, g, b, a) = if dark_speck == 0 {
+                // Rare tiny aged paper fleck
+                (92u8, 82u8, 66u8, 22u8)
+            } else if streak_on && ((x + (y / 2)) % 47) < 26 {
+                (118u8, 108u8, 88u8, 10u8)
+            } else if grain < 5 {
+                // Slight dark micro-grain (~-3..-5 RGB after alpha blend)
+                (76u8, 68u8, 52u8, (6 + (4 - grain) * 2) as u8)
+            } else if grain > 11 {
+                // Slight bright paper fiber (~+3 RGB)
+                (252u8, 248u8, 232u8, (6 + (grain - 11) * 2) as u8)
+            } else {
+                (0u8, 0u8, 0u8, 0u8)
+            };
+            pixels.push(Color32::from_rgba_unmultiplied(r, g, b, a));
+        }
+    }
+    ColorImage {
+        size: [S, S],
+        pixels,
+    }
+}
+
+fn get_or_init_textures(ctx: &egui::Context) -> ProceduralTextures {
+    if let Some(cached) = ctx.data(|d| d.get_temp::<ProceduralTextures>(egui::Id::new("deb_proc_textures"))) {
+        return cached;
+    }
+    let dark_canvas = ctx.load_texture(
+        "deb_dark_canvas_tile",
+        build_dark_canvas_tile(),
+        TextureOptions::LINEAR_REPEAT,
+    );
+    let parchment_grain = ctx.load_texture(
+        "deb_parchment_grain_tile",
+        build_parchment_grain_tile(),
+        TextureOptions::LINEAR_REPEAT,
+    );
+    let bundle = ProceduralTextures {
+        dark_canvas,
+        parchment_grain,
+    };
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::new("deb_proc_textures"), bundle.clone());
+    });
+    bundle
+}
+
+/// Paints the subtle repeating dark filigree tile onto a panel rect when no custom media is active.
+pub fn paint_canvas_texture(
+    painter: &egui::Painter,
+    rect: Rect,
+    ctx: &egui::Context,
+    has_media: bool,
+) {
+    if has_media || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let tex = get_or_init_textures(ctx).dark_canvas;
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(rect.width() / 128.0, rect.height() / 128.0));
+    painter.image(tex.id(), rect, uv, Color32::WHITE);
+}
+
+/// Paints the subtle repeating parchment micro-grain overlay inside a light parchment card.
+pub fn paint_parchment_texture(
+    painter: &egui::Painter,
+    rect: Rect,
+    ctx: &egui::Context,
+    tp: &ThemePalette,
+) {
+    if !tp.is_light_cards || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let tex = get_or_init_textures(ctx).parchment_grain;
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(rect.width() / 128.0, rect.height() / 128.0));
+    painter.image(tex.id(), rect, uv, Color32::WHITE);
+}
+
 /// Reusable Deepwoken-style double-bordered frame (outer `#1A1E1C` + inset inner `#8C897A`).
 pub fn double_border_frame(tp: &ThemePalette, fill: Color32, margin: Margin) -> Frame {
     let r = Rounding::same(tp.rounding);
@@ -344,19 +472,32 @@ pub fn double_border_frame(tp: &ThemePalette, fill: Color32, margin: Margin) -> 
         .inner_margin(margin)
 }
 
-/// Paints the engraved inner border line inside a `double_border_frame` response rect.
+/// Paints the engraved inner border line, optional top bevel highlight, and 4 subtle corner ticks.
 pub fn paint_inner_border(painter: &egui::Painter, rect: Rect, tp: &ThemePalette) {
     let inset = rect.shrink(2.5);
     if inset.width() > 4.0 && inset.height() > 4.0 {
+        // 1px soft top bevel highlight for tactile parchment depth
+        if tp.is_light_cards {
+            painter.line_segment(
+                [
+                    Pos2::new(rect.left() + 1.5, rect.top() + 1.2),
+                    Pos2::new(rect.right() - 1.5, rect.top() + 1.2),
+                ],
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 252, 240, 105)),
+            );
+        }
         painter.rect_stroke(
             inset,
             Rounding::same((tp.rounding - 0.5).max(0.5)),
             Stroke::new(1.0_f32, tp.border_inner),
         );
+        if tp.is_light_cards && inset.width() > 24.0 && inset.height() > 24.0 {
+            paint_corner_ticks(painter, inset, Color32::from_rgb(94, 91, 82));
+        }
     }
 }
 
-/// Draws a full double-bordered parchment card (outer dark stroke + inset moss/gray stroke).
+/// Draws a full double-bordered parchment card with cached micro-grain overlay, top bevel, and corner ticks.
 pub fn show_double_border_card<R>(
     ui: &mut egui::Ui,
     tp: &ThemePalette,
@@ -364,8 +505,14 @@ pub fn show_double_border_card<R>(
     margin: Margin,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
+    let bg_slot = ui.painter().add(egui::Shape::Noop);
     let inner = double_border_frame(tp, fill, margin).show(ui, add_contents);
-    paint_inner_border(ui.painter(), inner.response.rect, tp);
+    let rect = inner.response.rect;
+    // Place the parchment micro-grain BEHIND the card content (Wait: Frame::fill is drawn after bg_slot,
+    // so we overlay very low-alpha grain right over the card rect — contrast stays >= 11:1 for #1F1D1A!).
+    let _ = bg_slot;
+    paint_parchment_texture(ui.painter(), rect.shrink(1.0), ui.ctx(), tp);
+    paint_inner_border(ui.painter(), rect, tp);
     inner
 }
 
@@ -446,8 +593,7 @@ pub fn save_theme(cfg: &ThemeConfig) -> Result<(), String> {
     fs::write(&path, data).map_err(|e| e.to_string())
 }
 
-/// Helper for subtle top-left corner ornament notch inside framed parchment sections.
-#[allow(dead_code)]
+/// Subtle corner ornament ticks inside engraved parchment frames.
 pub fn paint_corner_ticks(painter: &egui::Painter, rect: Rect, color: Color32) {
     let len = 5.0;
     let corners = [
@@ -486,7 +632,16 @@ mod tests {
         assert!(!p_glass.is_light_cards);
         assert!(p_glass.bg_card.a() < 200);
         assert!(p_glass.bg_app.a() < 120);
-        assert_eq!(p_glass.accent, Color32::from_rgb(251, 191, 36));
+    }
+
+    #[test]
+    fn procedural_tiles_generate_expected_dimensions() {
+        let dark = build_dark_canvas_tile();
+        assert_eq!(dark.size, [128, 128]);
+        assert_eq!(dark.pixels.len(), 128 * 128);
+        let grain = build_parchment_grain_tile();
+        assert_eq!(grain.size, [128, 128]);
+        assert_eq!(grain.pixels.len(), 128 * 128);
     }
 
     #[test]

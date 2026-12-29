@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 const EQUIPMENT_DB_RAW: &str = include_str!("../data/equipment.json");
 
@@ -89,8 +90,9 @@ pub struct EquipmentSummary {
     pub total_elem: f32,
 }
 
-fn load_db() -> Vec<DbEquipment> {
-    serde_json::from_str(EQUIPMENT_DB_RAW).unwrap_or_default()
+fn load_db() -> &'static [DbEquipment] {
+    static DB: OnceLock<Vec<DbEquipment>> = OnceLock::new();
+    DB.get_or_init(|| serde_json::from_str(EQUIPMENT_DB_RAW).unwrap_or_default())
 }
 
 fn normalize_set_name(raw: &str) -> String {
