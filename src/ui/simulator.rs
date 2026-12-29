@@ -5,7 +5,7 @@ use crate::*;
 pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
     let tp = pal();
     let avail = ui.available_width();
-    let max_w = avail.min(1220.0);
+    let max_w = (avail - 12.0).clamp(280.0, 1220.0);
 
     ScrollArea::vertical()
         .id_salt("sim_scroll")

@@ -165,18 +165,16 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
         ui.spacing_mut().item_spacing.y = 8.0;
 
         // ROW 1: Large Build Name + "Builder" badge + Version + Flat Action Strip
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(7.0, 6.0);
-
-            // Emblem
+        // Avoid nesting right_to_left inside horizontal_wrapped (causes egui overflow).
+        let wide_hdr = ui.available_width() >= 980.0;
+        let draw_brand = |app: &mut BalancerApp, ui: &mut egui::Ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
             let p = ui.painter();
             p.rect_filled(rect, Rounding::same(tp.rounding), tp.header_bg);
             p.rect_stroke(rect, Rounding::same(tp.rounding), Stroke::new(1.0_f32, tp.border_outer));
             paint_icon(p, rect.shrink(5.0), IconKind::Diamond, tp.header_text);
 
-            // Large editable Build Name
-            let name_w = (ui.available_width() * 0.30).clamp(150.0, 270.0);
+            let name_w = if wide_hdr { 210.0 } else { (ui.available_width() - 165.0).clamp(150.0, 290.0) };
             ui.add_sized(
                 [name_w, 30.0],
                 TextEdit::singleline(&mut app.state.build_name)
@@ -185,7 +183,6 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     .margin(Margin::symmetric(8.0, 4.0)),
             );
 
-            // "Builder" pill (dark emerald, cream text)
             Frame::none()
                 .fill(tp.header_bg)
                 .stroke(Stroke::new(1.0_f32, tp.border_outer))
@@ -195,7 +192,6 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     ui.label(rt_bold("Builder", 10.0, tp.header_text));
                 });
 
-            // Version / Auto-update pill
             let has_update = matches!(app.update_state, UpdateUiState::Available(_));
             let upd_label = match &app.update_state {
                 UpdateUiState::Available(info) => format!("● v{} mới", info.version),
@@ -224,171 +220,201 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                     app.start_manual_update_check();
                 }
             }
+        };
 
-            // Flat tool strip pushed right when space allows
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-
-                // Secondary menu ("Thêm...")
-                ui.menu_button(
-                    RichText::new("Thêm...").size(11.0).color(tp.text_muted),
-                    |ui| {
-                        ui.set_min_width(190.0);
-                        if ui.button("Kiểm tra cập nhật GitHub").clicked() {
-                            app.show_update_modal = true;
-                            if matches!(
-                                app.update_state,
-                                UpdateUiState::Idle
-                                    | UpdateUiState::UpToDate(_)
-                                    | UpdateUiState::Error(_)
-                            ) {
-                                app.start_manual_update_check();
-                            }
-                            ui.close_menu();
-                        }
-                        if app.state.equipment_summary.is_some() {
-                            ui.separator();
-                            if ui.button("Mở Equipment Inspector").clicked() {
-                                app.show_equip_modal = true;
-                                ui.close_menu();
-                            }
-                        }
-                    },
-                );
-
-                // Reset
-                if ui
-                    .add(flat_btn(
-                        RichText::new("Reset").size(11.0).color(tp.accent_neg),
-                        tp.bg_input,
-                        tp.border_inner,
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Xóa chọn tất cả Mantra và đưa Modifier về mặc định")
-                    .clicked()
-                {
-                    app.show_reset_confirm = true;
-                }
-
-                // Wiki Sidebar Toggle
-                let wiki_on = app.show_wiki_sidebar;
-                if ui
-                    .add(flat_btn(
-                        rt_bold("Wiki", 11.0, if wiki_on { tp.header_text } else { tp.text_main }),
-                        if wiki_on { tp.header_bg } else { tp.bg_input },
-                        tp.border_outer,
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Ẩn / hiện khung Wiki Inspector bên phải")
-                    .clicked()
-                {
-                    app.show_wiki_sidebar = !app.show_wiki_sidebar;
-                }
-
-                // Theme
-                if ui
-                    .add(flat_btn(
-                        RichText::new("Theme").size(11.0).color(tp.text_main),
-                        tp.bg_input,
-                        tp.border_inner,
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Tùy chỉnh màu sắc, hình nền, GIF hoặc Video")
-                    .clicked()
-                {
-                    app.bg_player.ffmpeg_available = bg_media::find_ffmpeg().is_some();
-                    app.show_theme_modal = true;
-                }
-
-                // Presets
-                if ui
-                    .add(flat_btn(
-                        RichText::new("Presets").size(11.0).color(tp.text_main),
-                        tp.bg_input,
-                        tp.border_inner,
-                        tp.rounding,
-                    ))
-                    .clicked()
-                {
-                    let (list, warn) = load_presets_checked();
-                    app.presets = list;
-                    if warn.is_some() {
-                        app.presets_warning = warn;
-                    }
-                    app.preset_name_input = app.state.build_name.clone();
-                    app.show_presets = true;
-                }
-
-                // Primary CTA: Auto-Tune (deep slate emerald button w/ cream text)
-                if ui
-                    .add(flat_btn(
-                        rt_bold("Auto-Tune", 11.0, tp.header_text),
-                        tp.header_bg,
-                        tp.border_outer,
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Tối ưu Mod & Gem theo Max Ether (giữ Warped Blue khi bơi & ưu tiên Bloodless hồi HP cao)")
-                    .clicked()
-                {
-                    match app.state.auto_tune(&app.mantras) {
-                        Ok(rep) => {
-                            let delta = format!(
-                                "đổi {} gem, cắt {} mod",
-                                rep.gems_changed, rep.mods_trimmed
-                            );
-                            if rep.reached_target {
-                                if rep.protected_bloodless > 0 {
-                                    app.show_toast(format!(
-                                        "Đã Auto-Tune đạt mục tiêu! ({} / {} E • {} • giữ {} Bloodless)",
-                                        rep.combo_cost, rep.combo_budget, delta, rep.protected_bloodless
-                                    ));
-                                } else {
-                                    app.show_toast(format!(
-                                        "Đã Auto-Tune đạt mục tiêu! (Combo {} / {} E • {})",
-                                        rep.combo_cost, rep.combo_budget, delta
-                                    ));
-                                }
+        let btn_link = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    rt_bold("Link Builder", 11.0, tp.accent_pos),
+                    tp.bg_pos,
+                    tp.accent_pos.linear_multiply(0.65),
+                    tp.rounding,
+                ))
+                .on_hover_text("Nhập build trực tiếp từ link https://deepwoken.co/builder?id=...")
+                .clicked()
+            {
+                app.url_error = None;
+                app.show_url_modal = true;
+            }
+        };
+        let btn_import = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    RichText::new("Import .json").size(11.0).color(tp.text_main),
+                    tp.bg_input,
+                    tp.border_inner,
+                    tp.rounding,
+                ))
+                .on_hover_text("Mở file .json xuất từ Deepwoken Builder")
+                .clicked()
+            {
+                app.open_import_dialog();
+            }
+        };
+        let btn_autotune = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    rt_bold("Auto-Tune", 11.0, tp.header_text),
+                    tp.header_bg,
+                    tp.border_outer,
+                    tp.rounding,
+                ))
+                .on_hover_text("Tối ưu Mod & Gem theo Max Ether (giữ Warped Blue khi bơi & ưu tiên Bloodless hồi HP cao)")
+                .clicked()
+            {
+                match app.state.auto_tune(&app.mantras) {
+                    Ok(rep) => {
+                        let delta = format!(
+                            "đổi {} gem, cắt {} mod",
+                            rep.gems_changed, rep.mods_trimmed
+                        );
+                        if rep.reached_target {
+                            if rep.protected_bloodless > 0 {
+                                app.show_toast(format!(
+                                    "Đã Auto-Tune đạt mục tiêu! ({} / {} E • {} • giữ {} Bloodless)",
+                                    rep.combo_cost, rep.combo_budget, delta, rep.protected_bloodless
+                                ));
                             } else {
                                 app.show_toast(format!(
-                                    "Chưa đạt mục tiêu: Combo {} / {} E, {}/{} chiêu nặng ({} — đã hết mod/gem để hạ).",
-                                    rep.combo_cost, rep.combo_budget, rep.heavy_count, rep.heavy_limit, delta
+                                    "Đã Auto-Tune đạt mục tiêu! (Combo {} / {} E • {})",
+                                    rep.combo_cost, rep.combo_budget, delta
                                 ));
                             }
+                        } else {
+                            app.show_toast(format!(
+                                "Chưa đạt mục tiêu: Combo {} / {} E, {}/{} chiêu nặng ({} — đã hết mod/gem để hạ).",
+                                rep.combo_cost, rep.combo_budget, rep.heavy_count, rep.heavy_limit, delta
+                            ));
                         }
-                        Err(msg) => app.show_toast(msg),
                     }
+                    Err(msg) => app.show_toast(msg),
                 }
+            }
+        };
+        let btn_presets = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    RichText::new("Presets").size(11.0).color(tp.text_main),
+                    tp.bg_input,
+                    tp.border_inner,
+                    tp.rounding,
+                ))
+                .clicked()
+            {
+                let (list, warn) = load_presets_checked();
+                app.presets = list;
+                if warn.is_some() {
+                    app.presets_warning = warn;
+                }
+                app.preset_name_input = app.state.build_name.clone();
+                app.show_presets = true;
+            }
+        };
+        let btn_theme = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    RichText::new("Theme").size(11.0).color(tp.text_main),
+                    tp.bg_input,
+                    tp.border_inner,
+                    tp.rounding,
+                ))
+                .on_hover_text("Tùy chỉnh màu sắc, hình nền, GIF hoặc Video")
+                .clicked()
+            {
+                app.bg_player.ffmpeg_available = bg_media::find_ffmpeg().is_some();
+                app.show_theme_modal = true;
+            }
+        };
+        let btn_wiki = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            let wiki_on = app.show_wiki_sidebar;
+            if ui
+                .add(flat_btn(
+                    rt_bold("Wiki", 11.0, if wiki_on { tp.header_text } else { tp.text_main }),
+                    if wiki_on { tp.header_bg } else { tp.bg_input },
+                    tp.border_outer,
+                    tp.rounding,
+                ))
+                .on_hover_text("Ẩn / hiện khung Wiki Inspector bên phải")
+                .clicked()
+            {
+                app.show_wiki_sidebar = !app.show_wiki_sidebar;
+            }
+        };
+        let btn_reset = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            if ui
+                .add(flat_btn(
+                    RichText::new("Reset").size(11.0).color(tp.accent_neg),
+                    tp.bg_input,
+                    tp.border_inner,
+                    tp.rounding,
+                ))
+                .on_hover_text("Xóa chọn tất cả Mantra và đưa Modifier về mặc định")
+                .clicked()
+            {
+                app.show_reset_confirm = true;
+            }
+        };
+        let btn_more = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+            ui.menu_button(
+                RichText::new("Thêm...").size(11.0).color(tp.text_muted),
+                |ui| {
+                    ui.set_min_width(190.0);
+                    if ui.button("Kiểm tra cập nhật GitHub").clicked() {
+                        app.show_update_modal = true;
+                        if matches!(
+                            app.update_state,
+                            UpdateUiState::Idle
+                                | UpdateUiState::UpToDate(_)
+                                | UpdateUiState::Error(_)
+                        ) {
+                            app.start_manual_update_check();
+                        }
+                        ui.close_menu();
+                    }
+                    if app.state.equipment_summary.is_some() {
+                        ui.separator();
+                        if ui.button("Mở Equipment Inspector").clicked() {
+                            app.show_equip_modal = true;
+                            ui.close_menu();
+                        }
+                    }
+                },
+            );
+        };
 
-                // Import .json
-                if ui
-                    .add(flat_btn(
-                        RichText::new("Import .json").size(11.0).color(tp.text_main),
-                        tp.bg_input,
-                        tp.border_inner,
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Mở file .json xuất từ Deepwoken Builder")
-                    .clicked()
-                {
-                    app.open_import_dialog();
-                }
-
-                // Link Builder
-                if ui
-                    .add(flat_btn(
-                        rt_bold("Link Builder", 11.0, tp.accent_pos),
-                        tp.bg_pos,
-                        tp.accent_pos.linear_multiply(0.65),
-                        tp.rounding,
-                    ))
-                    .on_hover_text("Nhập build trực tiếp từ link https://deepwoken.co/builder?id=...")
-                    .clicked()
-                {
-                    app.url_error = None;
-                    app.show_url_modal = true;
-                }
+        if wide_hdr {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                draw_brand(app, ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    btn_more(app, ui);
+                    btn_reset(app, ui);
+                    btn_wiki(app, ui);
+                    btn_theme(app, ui);
+                    btn_presets(app, ui);
+                    btn_autotune(app, ui);
+                    btn_import(app, ui);
+                    btn_link(app, ui);
+                });
             });
-        });
+        } else {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                draw_brand(app, ui);
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                btn_link(app, ui);
+                btn_import(app, ui);
+                btn_autotune(app, ui);
+                btn_presets(app, ui);
+                btn_theme(app, ui);
+                btn_wiki(app, ui);
+                btn_reset(app, ui);
+                btn_more(app, ui);
+            });
+        }
 
         wiki_divider(ui, &tp);
 
@@ -436,15 +462,13 @@ pub fn draw_header(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                 &format!("{} E (mốc {} E)", m.ether_left, m.reserve),
                 left_color,
             );
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(format!("{}  •  By Zeta", app.state.tier_label()))
-                        .size(10.5)
-                        .color(tp.text_dim),
-                );
-                draw_over_cap_pill(app, ui);
-            });
+            thin_sep(ui, tp.divider);
+            ui.label(
+                RichText::new(format!("{}  •  By Zeta", app.state.tier_label()))
+                    .size(10.5)
+                    .color(tp.text_dim),
+            );
+            draw_over_cap_pill(app, ui);
         });
     });
 }
@@ -1042,16 +1066,8 @@ pub fn draw_equipment_card(app: &mut BalancerApp, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width().max(240.0));
         ui.spacing_mut().item_spacing.y = 8.0;
 
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             card_header_with_icon(ui, IconKind::Diamond, tp.accent_pos, "Equipment (Wiki)");
-            if !eq_sum.weapon_label.is_empty() {
-                ui.label(RichText::new("•").color(tp.text_dim));
-                ui.label(RichText::new(&eq_sum.weapon_label).size(11.0).color(tp.text_muted));
-            }
-            if !eq_sum.outfit_label.is_empty() {
-                ui.label(RichText::new("•").color(tp.text_dim));
-                ui.label(RichText::new(&eq_sum.outfit_label).size(11.0).color(tp.text_muted));
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add(flat_btn(
@@ -1066,6 +1082,20 @@ pub fn draw_equipment_card(app: &mut BalancerApp, ui: &mut egui::Ui) {
                 }
             });
         });
+        if !eq_sum.weapon_label.is_empty() || !eq_sum.outfit_label.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 2.0);
+                if !eq_sum.weapon_label.is_empty() {
+                    ui.label(RichText::new(&eq_sum.weapon_label).size(10.5).color(tp.text_muted));
+                }
+                if !eq_sum.weapon_label.is_empty() && !eq_sum.outfit_label.is_empty() {
+                    ui.label(RichText::new("•").color(tp.text_dim));
+                }
+                if !eq_sum.outfit_label.is_empty() {
+                    ui.label(RichText::new(&eq_sum.outfit_label).size(10.5).color(tp.text_muted));
+                }
+            });
+        }
 
         let mut stat_chips: Vec<(String, String)> = eq_sum
             .totals

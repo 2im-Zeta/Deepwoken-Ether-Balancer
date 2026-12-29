@@ -60,6 +60,8 @@ pub struct DefensiveBreakdown {
     pub phys_outfit_pct: f64,
     pub phys_eq_pct: f64,
     pub phys_exo_pct: f64,
+    pub has_padded_armor: bool,
+    pub has_steel_scales: bool,
     pub phys_talent_pct: f64,
 
     pub elem_dr_pct: f64,
@@ -500,41 +502,75 @@ impl BuildState {
             None
         };
 
-        let (phys_outfit_pct, elem_outfit_pct) = if let Some(o) = outfit_row {
-            let slash_mult = (1.0 - o.phys / 100.0) * (1.0 - o.slash / 100.0);
-            let blunt_mult = (1.0 - o.phys / 100.0) * (1.0 - o.blunt / 100.0);
-            let phys_avg = (1.0 - (slash_mult + blunt_mult) * 0.5) * 100.0;
+        let has_padded_armor = all_talents
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case("Padded Armor"));
+        let has_steel_scales = all_talents
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case("Steel Scales"));
 
-            let e_base = 1.0 - o.elem / 100.0;
-            let el_mults = [
-                e_base * (1.0 - o.flame / 100.0),
-                e_base * (1.0 - o.ice / 100.0),
-                e_base * (1.0 - o.thunder / 100.0),
-                e_base * (1.0 - o.wind / 100.0),
-                e_base * (1.0 - o.shadow / 100.0),
-                e_base * (1.0 - o.metal / 100.0),
-                e_base * (1.0 - o.blood / 100.0),
-            ];
-            let elem_avg = (1.0 - el_mults.iter().sum::<f64>() / 7.0) * 100.0;
-            (phys_avg, elem_avg)
-        } else {
-            (0.0, 0.0)
-        };
+        let (out_slash_mult, out_blunt_mult, phys_outfit_pct, out_el_mults, elem_outfit_pct) =
+            if let Some(o) = outfit_row {
+                let slash_mult = (1.0 - o.phys / 100.0) * (1.0 - o.slash / 100.0);
+                let blunt_mult = (1.0 - o.phys / 100.0) * (1.0 - o.blunt / 100.0);
+                let phys_avg = (1.0 - (slash_mult + blunt_mult) * 0.5) * 100.0;
 
-        let (phys_eq_pct, elem_eq_pct) = if let Some(ref eq) = self.equipment_summary {
-            let get_st = |k: &str| eq.totals.get(k).map(|s| s.value as f64).unwrap_or(0.0);
-            let per_el_avg = (get_st("Fire Armor")
-                + get_st("Ice Armor")
-                + get_st("Lightning Armor")
-                + get_st("Wind Armor")
-                + get_st("Shadow Armor")
-                + get_st("Ironsing Armor")
-                + get_st("Blood Armor"))
-                / 7.0;
-            (eq.total_phys as f64, eq.total_elem as f64 + per_el_avg)
-        } else {
-            (0.0, 0.0)
-        };
+                let e_base = 1.0 - o.elem / 100.0;
+                let el_mults = [
+                    e_base * (1.0 - o.flame / 100.0),
+                    e_base * (1.0 - o.ice / 100.0),
+                    e_base * (1.0 - o.thunder / 100.0),
+                    e_base * (1.0 - o.wind / 100.0),
+                    e_base * (1.0 - o.shadow / 100.0),
+                    e_base * (1.0 - o.metal / 100.0),
+                    e_base * (1.0 - o.blood / 100.0),
+                ];
+                let elem_avg = (1.0 - el_mults.iter().sum::<f64>() / 7.0) * 100.0;
+                (slash_mult, blunt_mult, phys_avg, el_mults, elem_avg)
+            } else {
+                (1.0, 1.0, 0.0, [1.0; 7], 0.0)
+            };
+
+        let el_keys = [
+            "Fire Armor",
+            "Ice Armor",
+            "Lightning Armor",
+            "Wind Armor",
+            "Shadow Armor",
+            "Ironsing Armor",
+            "Blood Armor",
+        ];
+
+        let (phys_eq_pct, elem_eq_base_pct, elem_eq_pct, eq_el_mults) =
+            if let Some(ref eq) = self.equipment_summary {
+                let mut per_el_mults = [1.0_f64; 7];
+                let mut per_el_sum = 0.0_f64;
+                for (i, key) in el_keys.iter().enumerate() {
+                    let mut found_on_item = false;
+                    for item in &eq.items {
+                        for st in &item.stats {
+                            if st.stat.eq_ignore_ascii_case(key) && st.value != 0.0 {
+                                found_on_item = true;
+                                per_el_mults[i] *= 1.0 - st.value as f64 / 100.0;
+                            }
+                        }
+                    }
+                    if let Some(tot) = eq.totals.get(*key) {
+                        per_el_sum += tot.value as f64;
+                        if !found_on_item && tot.value != 0.0 {
+                            per_el_mults[i] *= 1.0 - tot.value as f64 / 100.0;
+                        }
+                    }
+                }
+                (
+                    eq.total_phys as f64,
+                    eq.total_elem as f64,
+                    eq.total_elem as f64 + per_el_sum / 7.0,
+                    per_el_mults,
+                )
+            } else {
+                (0.0, 0.0, 0.0, [1.0; 7])
+            };
 
         let phys_exo_pct = if self.has_exoskeleton {
             let under = (40 - self.ftd_stat.clamp(15, 40)).max(0) as f64;
@@ -543,18 +579,33 @@ impl BuildState {
             0.0
         };
 
-        let phys_mult = (1.0 - phys_outfit_pct / 100.0)
-            * (1.0 - phys_eq_pct / 100.0)
+        let phys_common = (1.0 - phys_eq_pct / 100.0)
             * (1.0 - phys_exo_pct / 100.0)
             * (1.0 - phys_talent_pct / 100.0);
-        let phys_dr_pct = ((1.0 - phys_mult.clamp(0.05, 1.0)) * 100.0).clamp(0.0, 95.0);
-        let phys_ehp = (total_hp as f64 / (1.0 - phys_dr_pct / 100.0).max(0.05)).round() as i32;
+        let slash_mult = (out_slash_mult
+            * phys_common
+            * if has_steel_scales { 0.97 } else { 1.0 })
+        .clamp(0.05, 1.0);
+        let blunt_mult = (out_blunt_mult
+            * phys_common
+            * if has_padded_armor { 0.97 } else { 1.0 })
+        .clamp(0.05, 1.0);
+        let phys_avg_mult = (slash_mult + blunt_mult) * 0.5;
+        let phys_dr_pct = ((1.0 - phys_avg_mult) * 100.0).clamp(0.0, 95.0);
+        let phys_ehp =
+            ((total_hp as f64 / slash_mult + total_hp as f64 / blunt_mult) * 0.5).round() as i32;
 
-        let elem_mult = (1.0 - elem_outfit_pct / 100.0)
-            * (1.0 - elem_eq_pct / 100.0)
-            * (1.0 - elem_talent_pct / 100.0);
-        let elem_dr_pct = ((1.0 - elem_mult.clamp(0.05, 1.0)) * 100.0).clamp(0.0, 95.0);
-        let elem_ehp = (total_hp as f64 / (1.0 - elem_dr_pct / 100.0).max(0.05)).round() as i32;
+        // Per-element multiplicative stacking & per-element EHP average (matching deepwoken.co)
+        let elem_common = (1.0 - elem_eq_base_pct / 100.0) * (1.0 - elem_talent_pct / 100.0);
+        let mut el_mult_sum = 0.0_f64;
+        let mut el_ehp_sum = 0.0_f64;
+        for i in 0..7 {
+            let em = (out_el_mults[i] * elem_common * eq_el_mults[i]).clamp(0.05, 1.0);
+            el_mult_sum += em;
+            el_ehp_sum += total_hp as f64 / em;
+        }
+        let elem_dr_pct = ((1.0 - el_mult_sum / 7.0) * 100.0).clamp(0.0, 95.0);
+        let elem_ehp = (el_ehp_sum / 7.0).round() as i32;
 
         DefensiveBreakdown {
             total_hp,
@@ -575,6 +626,8 @@ impl BuildState {
             phys_outfit_pct,
             phys_eq_pct,
             phys_exo_pct,
+            has_padded_armor,
+            has_steel_scales,
             phys_talent_pct,
             elem_dr_pct,
             elem_ehp,
@@ -1728,5 +1781,78 @@ mod tests {
         assert!((d.phys_dr_pct - 51.4).abs() < 0.05);
         // vs Attunement: Prophet's Cloak (25% base, +20% flame, +20% ice) -> 29.2857% -> 29.3%
         assert!((d.elem_dr_pct - 29.2857).abs() < 0.05);
+        // Per-element EHP average: (5 * 506/0.75 + 2 * 506/0.60) / 7 = 722.86 -> 723 EHP
+        assert_eq!(d.elem_ehp, 723);
+    }
+
+    #[test]
+    fn padded_steel_and_per_element_stacking_match_deepwoken_co() {
+        // Matches noriyuuta.'s EFsIXK6y (Snowdrifter kicker):
+        // HP 518, Icebringer's Vestments (25% phys, 30% elem, +25% ice), Eq 24% phys, Exo 10%, Padded+Steel
+        let mut s = BuildState::default();
+        s.power = 20;
+        s.ftd_stat = 50;
+        s.vitality = 4;
+        s.outfit_name = "Icebringer's Vestments".into();
+        s.has_exoskeleton = true;
+        s.imported_talents = vec![
+            "Exoskeleton".into(),
+            "Padded Armor".into(),
+            "Steel Scales".into(),
+            "To The Finish".into(),
+            "Bloodiron Spirit".into(),
+            "Master Frostdrawer".into(),
+            "Galebreathe Unbounded".into(),
+            "Master Galebreather".into(),
+        ];
+        let mut eq = crate::equipment::EquipmentSummary::default();
+        eq.total_health = 123;
+        eq.total_phys = 24.0;
+        s.equipment_summary = Some(eq);
+
+        let d = s.defensive_breakdown();
+        assert_eq!(d.total_hp, 518);
+        assert!(d.has_padded_armor);
+        assert!(d.has_steel_scales);
+        // vs Phys: 1 - 0.75 * 0.76 * 0.90 * 0.97 = 50.239% -> 50.2%, EHP 1041
+        assert!((d.phys_dr_pct - 50.239).abs() < 0.05);
+        assert_eq!(d.phys_ehp, 1041);
+        // vs Elem: 32.5%, per-element EHP average = (6 * 518/0.70 + 518/0.525) / 7 = 775.24 -> 775
+        assert!((d.elem_dr_pct - 32.5).abs() < 0.05);
+        assert_eq!(d.elem_ehp, 775);
+
+        // Verify multiplicative stacking of two separate Wind Armor pieces (+10% each -> 0.81, not 0.80)
+        let mut s2 = BuildState::default();
+        s2.power = 20;
+        let mut eq2 = crate::equipment::EquipmentSummary::default();
+        let wind_item = |slot: &str| crate::equipment::EquippedItemSummary {
+            slot: slot.into(),
+            name: "Wind Gear".into(),
+            rarity: "Rare".into(),
+            stars: 0,
+            enchant: String::new(),
+            set_name: String::new(),
+            innate_talents: Vec::new(),
+            pips_summary: Vec::new(),
+            stats: vec![crate::equipment::StatEntry {
+                stat: "Wind Armor".into(),
+                value: 10.0,
+                percentage: true,
+            }],
+            innate_stats: Vec::new(),
+            rolled_pips: Vec::new(),
+            star_hp_bonus: 0,
+            drowned_bonus: false,
+        };
+        eq2.items.push(wind_item("Ring 1"));
+        eq2.items.push(wind_item("Ring 2"));
+        eq2.totals.insert(
+            "Wind Armor".into(),
+            crate::equipment::StatEntry { stat: "Wind Armor".into(), value: 20.0, percentage: true },
+        );
+        s2.equipment_summary = Some(eq2);
+        let d2 = s2.defensive_breakdown();
+        // (6 * 1.0 + 1 * 0.81) / 7 = 0.972857 -> 2.7143% (additive would have been 2.8571%)
+        assert!((d2.elem_dr_pct - (1.0 - (6.0 + 0.81) / 7.0) * 100.0).abs() < 0.01);
     }
 }

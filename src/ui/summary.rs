@@ -4,7 +4,7 @@ use crate::*;
 
 pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
     let tp = pal();
-    let max_w = ui.available_width().min(1180.0);
+    let max_w = (ui.available_width() - 12.0).clamp(280.0, 1180.0);
 
     let mut mats: BTreeMap<String, u32> = BTreeMap::new();
     for (_, it, _) in &m.all_costs {
@@ -58,7 +58,9 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         ui.set_width(ui.available_width().max(220.0));
                         ui.spacing_mut().item_spacing.y = 7.0;
 
-                        ui.horizontal_wrapped(|ui| {
+                        let header_avail = ui.available_width();
+                        let wide_hdr = header_avail >= 700.0;
+                        let draw_title = |app: &BalancerApp, ui: &mut egui::Ui| {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 let title = if app.state.build_name.trim().is_empty() {
@@ -83,98 +85,125 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                                     .color(tp.text_muted),
                                 );
                             });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                if ui
-                                    .add(flat_btn(
-                                        rt_bold("Lưu Preset", 11.0, tp.header_text),
-                                        tp.header_bg,
-                                        tp.border_outer,
-                                        tp.rounding,
-                                    ))
-                                    .clicked()
+                        };
+                        let draw_copy = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+                            if ui
+                                .add(flat_btn(
+                                    RichText::new("Copy text").size(11.0).color(tp.text_main),
+                                    tp.bg_input,
+                                    tp.border_inner,
+                                    tp.rounding,
+                                ))
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(build_text_summary.clone());
+                                app.show_toast("Đã copy tóm tắt build để chia sẻ!");
+                            }
+                        };
+                        let draw_compare = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+                            if ui
+                                .add(flat_btn(
+                                    RichText::new("So sánh A vs B").size(11.0).color(tp.text_main),
+                                    tp.bg_input,
+                                    tp.border_inner,
+                                    tp.rounding,
+                                ))
+                                .clicked()
+                            {
+                                let (list, warn) = load_presets_checked();
+                                app.presets = list;
+                                if warn.is_some() {
+                                    app.presets_warning = warn;
+                                }
+                                app.compare_a_idx = 0;
+                                app.compare_b_idx = if !app.presets.is_empty() { 1 } else { 0 };
+                                app.show_compare_modal = true;
+                            }
+                        };
+                        let draw_png = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+                            if ui
+                                .add(flat_btn(
+                                    rt_bold("Xuất ảnh PNG", 11.0, tp.accent_pos),
+                                    tp.bg_pos,
+                                    tp.accent_pos.linear_multiply(0.65),
+                                    tp.rounding,
+                                ))
+                                .on_hover_text("Lưu thẻ ảnh Tổng kết Build (1200×760 PNG) để gửi lên Discord")
+                                .clicked()
+                            {
+                                let slug: String = if app.state.build_name.trim().is_empty() {
+                                    "deepwoken_build".to_string()
+                                } else {
+                                    app.state
+                                        .build_name
+                                        .trim()
+                                        .chars()
+                                        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                                        .collect()
+                                };
+                                if let Some(save_path) = rfd::FileDialog::new()
+                                    .set_title("Xuất thẻ ảnh Tổng kết Build (PNG)")
+                                    .set_file_name(format!("{}_summary.png", slug))
+                                    .add_filter("PNG Image", &["png"])
+                                    .save_file()
                                 {
-                                    let (list, warn) = load_presets_checked();
-                                    app.presets = list;
-                                    if warn.is_some() {
-                                        app.presets_warning = warn;
+                                    match crate::card_export::save_summary_card_png(
+                                        &save_path,
+                                        &app.state,
+                                        m,
+                                        &def,
+                                        APP_VERSION,
+                                    ) {
+                                        Ok(()) => app.show_toast(format!(
+                                            "Đã xuất ảnh: {}",
+                                            save_path.file_name().unwrap_or_default().to_string_lossy()
+                                        )),
+                                        Err(e) => app.show_toast(e),
                                     }
-                                    app.preset_name_input = app.state.build_name.clone();
-                                    app.show_presets = true;
                                 }
-                                if ui
-                                    .add(flat_btn(
-                                        rt_bold("Xuất ảnh PNG", 11.0, tp.accent_pos),
-                                        tp.bg_pos,
-                                        tp.accent_pos.linear_multiply(0.65),
-                                        tp.rounding,
-                                    ))
-                                    .on_hover_text("Lưu thẻ ảnh Tổng kết Build (1200×760 PNG) để gửi lên Discord")
-                                    .clicked()
-                                {
-                                    let slug: String = if app.state.build_name.trim().is_empty() {
-                                        "deepwoken_build".to_string()
-                                    } else {
-                                        app.state
-                                            .build_name
-                                            .trim()
-                                            .chars()
-                                            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-                                            .collect()
-                                    };
-                                    if let Some(save_path) = rfd::FileDialog::new()
-                                        .set_title("Xuất thẻ ảnh Tổng kết Build (PNG)")
-                                        .set_file_name(format!("{}_summary.png", slug))
-                                        .add_filter("PNG Image", &["png"])
-                                        .save_file()
-                                    {
-                                        match crate::card_export::save_summary_card_png(
-                                            &save_path,
-                                            &app.state,
-                                            m,
-                                            &def,
-                                            APP_VERSION,
-                                        ) {
-                                            Ok(()) => app.show_toast(format!(
-                                                "Đã xuất ảnh: {}",
-                                                save_path.file_name().unwrap_or_default().to_string_lossy()
-                                            )),
-                                            Err(e) => app.show_toast(e),
-                                        }
-                                    }
+                            }
+                        };
+                        let draw_save = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+                            if ui
+                                .add(flat_btn(
+                                    rt_bold("Lưu Preset", 11.0, tp.header_text),
+                                    tp.header_bg,
+                                    tp.border_outer,
+                                    tp.rounding,
+                                ))
+                                .clicked()
+                            {
+                                let (list, warn) = load_presets_checked();
+                                app.presets = list;
+                                if warn.is_some() {
+                                    app.presets_warning = warn;
                                 }
-                                if ui
-                                    .add(flat_btn(
-                                        RichText::new("So sánh A vs B").size(11.0).color(tp.text_main),
-                                        tp.bg_input,
-                                        tp.border_inner,
-                                        tp.rounding,
-                                    ))
-                                    .clicked()
-                                {
-                                    let (list, warn) = load_presets_checked();
-                                    app.presets = list;
-                                    if warn.is_some() {
-                                        app.presets_warning = warn;
-                                    }
-                                    app.compare_a_idx = 0;
-                                    app.compare_b_idx = if !app.presets.is_empty() { 1 } else { 0 };
-                                    app.show_compare_modal = true;
-                                }
-                                if ui
-                                    .add(flat_btn(
-                                        RichText::new("Copy text").size(11.0).color(tp.text_main),
-                                        tp.bg_input,
-                                        tp.border_inner,
-                                        tp.rounding,
-                                    ))
-                                    .clicked()
-                                {
-                                    ui.ctx().copy_text(build_text_summary.clone());
-                                    app.show_toast("Đã copy tóm tắt build để chia sẻ!");
-                                }
+                                app.preset_name_input = app.state.build_name.clone();
+                                app.show_presets = true;
+                            }
+                        };
+
+                        if wide_hdr {
+                            ui.horizontal(|ui| {
+                                draw_title(app, ui);
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    draw_save(app, ui);
+                                    draw_png(app, ui);
+                                    draw_compare(app, ui);
+                                    draw_copy(app, ui);
+                                });
                             });
-                        });
+                        } else {
+                            draw_title(app, ui);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                                draw_copy(app, ui);
+                                draw_compare(app, ui);
+                                draw_png(app, ui);
+                                draw_save(app, ui);
+                            });
+                        }
 
                         wiki_divider(ui, &tp);
                         ui.label(rt_bold("NOTES", 9.5, tp.text_dim));
@@ -531,6 +560,24 @@ fn draw_phys_dr_card(app: &BalancerApp, ui: &mut egui::Ui, def: &model::Defensiv
             );
         } else {
             breakdown_line(ui, &tp, "Talents (Exoskeleton)", "Không có", tp.text_dim);
+        }
+        if def.has_padded_armor {
+            breakdown_line(
+                ui,
+                &tp,
+                "Padded Armor · vs Blunt",
+                "×(1 − 3%)".to_string(),
+                tp.accent_pos,
+            );
+        }
+        if def.has_steel_scales {
+            breakdown_line(
+                ui,
+                &tp,
+                "Steel Scales · vs Slash",
+                "×(1 − 3%)".to_string(),
+                tp.accent_pos,
+            );
         }
         if def.phys_talent_pct != 0.0 {
             breakdown_line(
@@ -933,13 +980,40 @@ fn draw_build_evaluation_card(
     }
 
     show_double_border_card(ui, &tp, tp.bg_card, Margin::same(13.0), |ui| {
-        ui.set_width(ui.available_width().max(220.0));
+        let inner_w = ui.available_width().max(220.0);
+        ui.set_width(inner_w);
         ui.spacing_mut().item_spacing.y = 8.0;
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(12.0, 8.0);
+        let gap = 12.0;
+        let two_boxes = inner_w >= 540.0;
+        let box_w = if two_boxes { (inner_w - gap) * 0.5 } else { inner_w };
+
+        if two_boxes {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                eval_pill_box(
+                    ui,
+                    box_w,
+                    "Sống sót (Survivability)",
+                    surv_lbl,
+                    format!("{} HP  •  {} Posture  •  {:.1}% Phys  •  {:.1}% Elem", def.total_hp, fmt_f64(def.total_posture), def.phys_dr_pct, def.elem_dr_pct),
+                    surv_fg,
+                    surv_bg,
+                );
+                eval_pill_box(
+                    ui,
+                    box_w,
+                    "Kinh tế Ether (Economy)",
+                    eth_lbl,
+                    format!("Combo {} / {} E ({:.0}%)  •  Dự phòng còn {} E", m.combo_cost, m.combo_budget, ratio * 100.0, m.ether_left),
+                    eth_fg,
+                    eth_bg,
+                );
+            });
+        } else {
             eval_pill_box(
                 ui,
+                box_w,
                 "Sống sót (Survivability)",
                 surv_lbl,
                 format!("{} HP  •  {} Posture  •  {:.1}% Phys  •  {:.1}% Elem", def.total_hp, fmt_f64(def.total_posture), def.phys_dr_pct, def.elem_dr_pct),
@@ -948,13 +1022,14 @@ fn draw_build_evaluation_card(
             );
             eval_pill_box(
                 ui,
+                box_w,
                 "Kinh tế Ether (Economy)",
                 eth_lbl,
                 format!("Combo {} / {} E ({:.0}%)  •  Dự phòng còn {} E", m.combo_cost, m.combo_budget, ratio * 100.0, m.ether_left),
                 eth_fg,
                 eth_bg,
             );
-        });
+        }
 
         wiki_divider(ui, &tp);
         ui.label(rt_bold("GỢI Ý TỐI ƯU & CẢNH BÁO", 9.5, tp.text_dim));
@@ -970,16 +1045,27 @@ fn draw_build_evaluation_card(
     });
 }
 
-fn eval_pill_box(ui: &mut egui::Ui, label: &str, verdict: &str, detail: String, fg: Color32, bg: Color32) {
+fn eval_pill_box(
+    ui: &mut egui::Ui,
+    box_w: f32,
+    label: &str,
+    verdict: &str,
+    detail: String,
+    fg: Color32,
+    bg: Color32,
+) {
     let tp = pal();
+    let content_w = (box_w - 24.0).max(160.0);
     Frame::none()
         .fill(tp.bg_input)
         .stroke(Stroke::new(1.0_f32, tp.border_inner))
         .rounding(Rounding::same(tp.rounding))
         .inner_margin(Margin::symmetric(11.0, 8.0))
         .show(ui, |ui| {
-            ui.set_min_width(240.0);
+            ui.set_width(content_w);
+            ui.set_max_width(content_w);
             ui.vertical(|ui| {
+                ui.set_width(content_w);
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(label).size(10.0).color(tp.text_muted));
@@ -994,7 +1080,7 @@ fn eval_pill_box(ui: &mut egui::Ui, label: &str, verdict: &str, detail: String, 
                             });
                     });
                 });
-                ui.label(RichText::new(detail).size(10.5).color(tp.text_main));
+                ui.add(egui::Label::new(RichText::new(detail).size(10.5).color(tp.text_main)).wrap());
             });
         });
 }

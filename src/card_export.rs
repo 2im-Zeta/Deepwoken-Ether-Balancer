@@ -1,4 +1,4 @@
-use crate::model::{gem_def, short_mod_name, BuildState, CostLevel, DefensiveBreakdown, Mantra};
+use crate::model::{gem_def, short_mod_name, BuildState, CostLevel, DefensiveBreakdown};
 use crate::ui::BuildMetrics;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use image::{Rgba, RgbaImage};
