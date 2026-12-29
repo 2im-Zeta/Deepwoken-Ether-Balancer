@@ -21,7 +21,7 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.6.0`)
+## Giao diện & Bố cục (`v3.6.1`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
@@ -61,7 +61,7 @@
 
 ### 5. `Talents` (`Shrine`) — Shrine of Order Talent Checker
 - **Timeline `Power 0 → 20` & Pre-Shrine Stat Drop Strip**: nút `<` / `>`, chấm tròn `Power X`, hình thoi tím mốc `shrine_power`, bấm số để nhảy Power, cảnh báo khi `current_power >= shrine_power` mà vẫn thiếu Pre-Shrine; dải pill **Stat Drop** (`FTD 90→65`, `AGI 45→25`, sắp xếp giảm dần theo mức tụt) giúp nhìn ngay lý do talent Pre-Shrine khẩn cấp.
-- **Quét ảnh OCR & Quản lý talent đã quét**: chọn nhiều ảnh (`rfd`), dán ảnh chụp màn hình bằng `Ctrl+V` (`arboard`), quét bằng Gemini Vision API chạy nền (gửi key qua header `x-goog-api-key`, báo lỗi HTTP rõ ràng và che API key, tự tách nhiễu ký tự OCR/markdown/pipe) hoặc dán text tay; tự sửa lỗi và chống trùng lặp chồng lấn bằng `dedupe_scanned_talents` (`strsim`: `Jaro-Winkler` + `Levenshtein`). Khu vực **`Quản lý talent đã quét (N)`** có thể thu gọn, hiển thị từng chip xóa lẻ (`Ghost ×`) kèm ô **`Thêm 1 talent...`** (`Enter` để thêm).
+- **Quét ảnh OCR & Quản lý talent đã quét**: chọn nhiều ảnh (`rfd`), **kéo-thả file ảnh trực tiếp vào tab**, dán ảnh chụp màn hình bằng **`Ctrl+V`** (bắt cạnh lên Win32 nên không còn bị `egui-winit` nuốt phím khi clipboard chỉ có ảnh) hoặc **`Ctrl+C` file ảnh từ Explorer (`CF_HDROP`)**; tải & tạo **thumbnail preview bất đồng bộ** (`Xóa hết ảnh`, click để mở **cửa sổ phóng to Zoom**), tự sửa alpha toàn `0`, retry khi clipboard bận, báo lỗi rõ từng trường hợp và tự chống trùng lặp chồng lấn bằng `dedupe_scanned_talents` (`strsim`: `Jaro-Winkler` + `Levenshtein`). Quét bằng Gemini Vision API chạy nền (key qua header `x-goog-api-key`, báo rõ trạng thái `Chưa có Key`, nút `Hiện`/`Ẩn`, **`Dán key`**, khung lỗi có nút `×` & `Mở cài đặt AI`, giữ nguyên độ tương phản nút disabled và sửa dứt điểm lỗi glyph `?`). Khu vực **`Quản lý talent đã quét (N)`** có thể thu gọn, hiển thị từng chip xóa lẻ (`Ghost ×`) kèm ô **`Thêm 1 talent...`** (`Enter` để thêm).
 - **Checklist, Bộ lọc độ hiếm & Tooltip mô tả**: tick `[ ] Đã lấy` ngay ở Pre-Shrine / Post-Shrine để chuyển sang `Matched` kèm nhãn `[Đánh dấu tay]`; tự động lọc talent non-power theo cả `category` lẫn `rarity` (`Equipment`, `Oath`, `Outfit`, `Weapon`, `Origin`, `Aspect`, `Echo`, `Quest`, ...). Bộ lọc `Tất cả` / `To obtain` / `Obtained`, **lọc độ hiếm** (`Mọi độ hiếm` | `Common` | `Rare` | `Advanced`), **sắp xếp** (`A→Z` | `Yêu cầu stat` | `Độ hiếm`), tìm kiếm nhanh, hover xem **tooltip chi tiết kèm mô tả chính thức (`desc`)**, độ hiếm, category, stat reqs, lý do Pre/Post & điểm khớp OCR. Thanh công cụ có đủ nút **`Tick hết Pre-Shrine`**, **`Tick hết Post-Shrine`**, **`Bỏ tick tay`**, **`Copy Checklist`**, và **`Copy còn thiếu`** (xuất riêng danh sách Pre/Post còn thiếu cho Discord).
 - **Bloodless & `Cryonis` mở rộng**: hỗ trợ `Songchant (0–6)`, `Stat hệ (0–100)`, `Cryonis (-40% E trên băng)` và hiển thị các talent đặc biệt (`A World Without Song`, `Ether Absorption`, `Ether Overdrive`, `Ether Proselyte`, `Saint's Overload`).
 

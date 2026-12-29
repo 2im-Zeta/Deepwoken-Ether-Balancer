@@ -47,14 +47,29 @@ impl ShrineSort {
     }
 }
 
+pub struct PendingImage {
+    pub full_png: Vec<u8>,
+    pub label: String,
+    pub orig_size: [u32; 2],
+    pub thumb: Option<egui::TextureHandle>,
+}
+
 #[derive(Default)]
 pub struct ShrineUiState {
-    pub pending_images: Vec<(Vec<u8>, String)>,
+    pub pending_images: Vec<PendingImage>,
+    pub img_loading: bool,
+    pub img_rx: Option<Receiver<ocr::BatchLoadResult>>,
+    pub clip_rx: Option<Receiver<Result<ocr::LoadedImage, String>>>,
+    pub file_drop_hovered: bool,
     pub ocr_loading: bool,
     pub ocr_rx: Option<Receiver<Result<Vec<String>, String>>>,
     pub ocr_error: Option<String>,
     pub manual_text: String,
     pub show_ai_settings: bool,
+    pub show_api_key: bool,
+    pub zoom_image_idx: Option<usize>,
+    zoom_tex_cache: Option<(usize, usize, egui::TextureHandle)>,
+    next_thumb_id: u64,
     pub filter: ShrineFilter,
     pub rarity_filter: RarityFilter,
     pub sort_mode: ShrineSort,
@@ -63,12 +78,65 @@ pub struct ShrineUiState {
     pub quick_add_talent: String,
 }
 
+fn is_supported_image_path(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "bmp"
+    )
+}
+
 impl ShrineUiState {
-    pub fn paste_clipboard_image(&mut self) -> Result<String, String> {
-        let (bytes, label) = ocr::read_clipboard_image_png()?;
-        self.pending_images.push((bytes, label.clone()));
+    pub fn start_clipboard_paste(&mut self) {
+        if self.img_loading {
+            return;
+        }
+        self.img_loading = true;
         self.ocr_error = None;
-        Ok(label)
+        self.clip_rx = Some(ocr::spawn_clipboard_load_thread());
+    }
+
+    pub fn start_files_load(&mut self, paths: Vec<std::path::PathBuf>) {
+        if self.img_loading {
+            return;
+        }
+        let img_paths: Vec<std::path::PathBuf> = paths
+            .into_iter()
+            .filter(|p| is_supported_image_path(p))
+            .collect();
+        if img_paths.is_empty() {
+            return;
+        }
+        self.img_loading = true;
+        self.ocr_error = None;
+        self.img_rx = Some(ocr::spawn_files_load_thread(img_paths));
+    }
+
+    pub fn push_loaded_image(&mut self, ctx: &egui::Context, img: ocr::LoadedImage) {
+        let [tw, th] = img.thumb_size;
+        let thumb = if tw > 0
+            && th > 0
+            && img.thumb_rgba.len() == tw.saturating_mul(th).saturating_mul(4)
+        {
+            let ci = egui::ColorImage::from_rgba_unmultiplied([tw, th], &img.thumb_rgba);
+            let tid = self.next_thumb_id;
+            self.next_thumb_id = self.next_thumb_id.wrapping_add(1);
+            let tex_name = format!(
+                "shrine_thumb_{}_{}_{}",
+                tid, img.orig_size[0], img.orig_size[1]
+            );
+            Some(ctx.load_texture(tex_name, ci, egui::TextureOptions::LINEAR))
+        } else {
+            None
+        };
+        self.pending_images.push(PendingImage {
+            full_png: img.full_png,
+            label: img.label,
+            orig_size: img.orig_size,
+            thumb,
+        });
     }
 
     pub fn pick_images(&mut self) -> Result<usize, String> {
@@ -79,16 +147,32 @@ impl ShrineUiState {
         else {
             return Ok(0);
         };
-        let mut added = 0usize;
-        for p in paths {
-            let (bytes, label) = ocr::load_image_file_png(&p)?;
-            self.pending_images.push((bytes, label));
-            added += 1;
+        let count = paths
+            .iter()
+            .filter(|p| is_supported_image_path(p))
+            .count();
+        if count > 0 {
+            self.start_files_load(paths);
         }
-        if added > 0 {
-            self.ocr_error = None;
+        Ok(count)
+    }
+
+    fn remove_pending_image(&mut self, idx: usize) {
+        if idx < self.pending_images.len() {
+            self.pending_images.remove(idx);
+            self.zoom_tex_cache = None;
+            match self.zoom_image_idx {
+                Some(z) if z == idx => self.zoom_image_idx = None,
+                Some(z) if z > idx => self.zoom_image_idx = Some(z - 1),
+                _ => {}
+            }
         }
-        Ok(added)
+    }
+
+    fn clear_pending_images(&mut self) {
+        self.pending_images.clear();
+        self.zoom_image_idx = None;
+        self.zoom_tex_cache = None;
     }
 }
 
@@ -346,15 +430,16 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
 
     if pick_imgs {
         match app.shrine_ui.pick_images() {
-            Ok(n) if n > 0 => toast_msg = Some(format!("Đã thêm {} ảnh vào hàng chờ quét OCR.", n)),
+            Ok(n) if n > 0 => toast_msg = Some(format!("Đang tải {} ảnh vào hàng chờ quét OCR...", n)),
             Ok(_) => {}
             Err(e) => app.shrine_ui.ocr_error = Some(e),
         }
     }
     if paste_img {
-        match app.shrine_ui.paste_clipboard_image() {
-            Ok(lbl) => toast_msg = Some(format!("Đã dán ảnh từ Clipboard ({})", lbl)),
-            Err(e) => app.shrine_ui.ocr_error = Some(e),
+        if app.shrine_ui.img_loading {
+            toast_msg = Some("Đang xử lý ảnh trước đó, vui lòng chờ...".to_string());
+        } else {
+            app.shrine_ui.start_clipboard_paste();
         }
     }
     if add_manual_text {
@@ -383,9 +468,15 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
         }
     }
     if trigger_ocr {
-        let imgs: Vec<Vec<u8>> = app.shrine_ui.pending_images.iter().map(|(b, _)| b.clone()).collect();
+        let imgs: Vec<Vec<u8>> = app
+            .shrine_ui
+            .pending_images
+            .iter()
+            .map(|p| p.full_png.clone())
+            .collect();
         if imgs.is_empty() {
-            app.shrine_ui.ocr_error = Some("Chưa có ảnh — bấm \"Chọn ảnh...\" hoặc dán Ctrl+V trước.".to_string());
+            app.shrine_ui.ocr_error =
+                Some("Chưa có ảnh — bấm \"Chọn ảnh...\", kéo thả ảnh hoặc dán Ctrl+V trước.".to_string());
         } else if app.shrine_cfg.gemini_api_key.trim().is_empty() {
             app.shrine_ui.show_ai_settings = true;
             app.shrine_ui.ocr_error = Some("Hãy nhập Gemini API Key bên dưới để quét ảnh.".to_string());
@@ -399,6 +490,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
             ));
         }
     }
+    draw_zoom_preview_window(app, ui.ctx(), &tp);
     if cfg_changed {
         let _ = shrine::save_config(&app.shrine_cfg);
     }
@@ -664,54 +756,134 @@ fn draw_ocr_and_input_card(
         let gap = 14.0;
         let col_w = if wide { (ui.available_width() - gap) * 0.5 } else { ui.available_width() };
 
-        let mut draw_left = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+        let has_api_key = !app.shrine_cfg.gemini_api_key.trim().is_empty();
+        let has_imgs = !app.shrine_ui.pending_images.is_empty();
+        let busy_img = app.shrine_ui.img_loading;
+
+        let mut draw_left = |app: &mut BalancerApp, ui: &mut egui::Ui, toast_msg: &mut Option<String>| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                if ui
-                    .add(flat_btn(
+                let pick_btn = if busy_img {
+                    flat_btn(
+                        RichText::new("Chọn ảnh...").size(11.0).color(tp.text_dim),
+                        tp.bg_input,
+                        tp.divider,
+                        tp.rounding,
+                    )
+                } else {
+                    flat_btn(
                         rt_bold("Chọn ảnh...", 11.0, tp.text_main),
                         tp.bg_input,
                         tp.border_outer,
                         tp.rounding,
-                    ))
+                    )
+                };
+                if ui
+                    .add_enabled(!busy_img, pick_btn)
+                    .on_disabled_hover_text("Đang tải ảnh trước đó, vui lòng chờ...")
                     .clicked()
                 {
                     *pick_imgs = true;
                 }
-                if ui
-                    .add(flat_btn(
+
+                let paste_btn = if busy_img {
+                    flat_btn(
+                        RichText::new("Đang dán...").size(11.0).color(tp.text_dim),
+                        tp.bg_input,
+                        tp.divider,
+                        tp.rounding,
+                    )
+                } else {
+                    flat_btn(
                         rt_bold("Dán ảnh (Ctrl+V)", 11.0, tp.accent_pos),
                         tp.bg_pos,
                         tp.accent_pos.linear_multiply(0.65),
                         tp.rounding,
-                    ))
+                    )
+                };
+                if ui
+                    .add_enabled(!busy_img, paste_btn)
+                    .on_disabled_hover_text("Đang đọc và nén ảnh từ Clipboard/file...")
                     .clicked()
                 {
                     *paste_img = true;
                 }
-                let scan_btn = flat_btn(
-                    rt_bold(
-                        if app.shrine_ui.ocr_loading {
-                            "Đang quét..."
-                        } else {
-                            "Quét Gemini AI"
-                        },
-                        11.0,
-                        tp.header_text,
-                    ),
-                    tp.header_bg,
-                    tp.border_outer,
-                    tp.rounding,
-                );
+
+                let can_scan = !app.shrine_ui.ocr_loading && !busy_img && has_imgs;
+                let scan_lbl = if app.shrine_ui.ocr_loading {
+                    "Đang quét..."
+                } else {
+                    "Quét Gemini AI"
+                };
+                let scan_btn = if can_scan {
+                    flat_btn(
+                        rt_bold(scan_lbl, 11.0, tp.header_text),
+                        tp.header_bg,
+                        tp.border_outer,
+                        tp.rounding,
+                    )
+                } else {
+                    flat_btn(
+                        RichText::new(scan_lbl).size(11.0).color(tp.text_dim),
+                        tp.bg_input,
+                        tp.divider,
+                        tp.rounding,
+                    )
+                };
+                let scan_disabled_tip = if app.shrine_ui.ocr_loading {
+                    "Đang gửi ảnh lên Gemini Vision, vui lòng chờ..."
+                } else if busy_img {
+                    "Đang tải ảnh vào hàng chờ..."
+                } else {
+                    "Chưa có ảnh — bấm Chọn ảnh, Dán ảnh (Ctrl+V) hoặc kéo thả ảnh vào khung bên dưới."
+                };
                 if ui
-                    .add_enabled(!app.shrine_ui.ocr_loading && !app.shrine_ui.pending_images.is_empty(), scan_btn)
+                    .add_enabled(can_scan, scan_btn)
+                    .on_disabled_hover_text(scan_disabled_tip)
+                    .on_hover_text(if has_api_key {
+                        "Quét toàn bộ ảnh trong hàng chờ bằng Gemini Vision"
+                    } else {
+                        "Cần nhập Gemini API Key trước (bấm để mở Cài đặt AI)"
+                    })
                     .clicked()
                 {
                     *trigger_ocr = true;
                 }
-                let ai_lbl = if app.shrine_ui.show_ai_settings { "Cài đặt AI (-)" } else { "Cài đặt AI (+)" };
-                if ui.small_button(ai_lbl).clicked() {
+
+                let ai_btn = if !has_api_key {
+                    flat_btn(
+                        rt_bold("Cài đặt AI • Chưa có Key", 10.5, tp.accent_warn),
+                        tp.bg_warn,
+                        tp.accent_warn.linear_multiply(0.65),
+                        tp.rounding,
+                    )
+                } else {
+                    let ai_lbl = if app.shrine_ui.show_ai_settings {
+                        "Cài đặt AI (-)"
+                    } else {
+                        "Cài đặt AI (+)"
+                    };
+                    flat_btn(
+                        rt_bold(ai_lbl, 10.5, tp.text_main),
+                        if app.shrine_ui.show_ai_settings {
+                            tp.accent_soft
+                        } else {
+                            tp.bg_input
+                        },
+                        if app.shrine_ui.show_ai_settings {
+                            tp.border_outer
+                        } else {
+                            tp.border_inner
+                        },
+                        tp.rounding,
+                    )
+                };
+                if ui
+                    .add(ai_btn)
+                    .on_hover_text("Cấu hình Gemini API Key, model và ngưỡng fuzzy match")
+                    .clicked()
+                {
                     app.shrine_ui.show_ai_settings = !app.shrine_ui.show_ai_settings;
                 }
             });
@@ -719,57 +891,145 @@ fn draw_ocr_and_input_card(
             if app.shrine_ui.ocr_loading {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Đang gọi Gemini Vision đọc tên Talent...").size(10.5).color(tp.text_muted));
+                    ui.label(
+                        RichText::new("Đang gọi Gemini Vision đọc tên Talent...")
+                            .size(10.5)
+                            .color(tp.text_muted),
+                    );
                 });
             }
 
-            if !app.shrine_ui.pending_images.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
-                    ui.label(RichText::new(format!("Hàng chờ ({} ảnh):", app.shrine_ui.pending_images.len())).size(10.0).color(tp.text_muted));
-                    let mut remove_idx = None;
-                    for (i, (_, lbl)) in app.shrine_ui.pending_images.iter().enumerate() {
-                        if ui.small_button(format!("{} ×", lbl)).clicked() {
-                            remove_idx = Some(i);
-                        }
-                    }
-                    if let Some(ri) = remove_idx {
-                        app.shrine_ui.pending_images.remove(ri);
-                    }
-                });
-            } else {
-                ui.label(
-                    RichText::new("Mẹo: Chụp màn hình Talent (Win+Shift+S) rồi bấm Ctrl+V ở tab này để dán ảnh nhanh.")
-                        .size(10.0)
-                        .color(tp.text_dim),
-                );
-            }
-
-            if let Some(ref err) = app.shrine_ui.ocr_error {
+            if let Some(err_txt) = app.shrine_ui.ocr_error.clone() {
                 Frame::none()
                     .fill(tp.bg_neg)
                     .stroke(Stroke::new(1.0_f32, tp.accent_neg))
                     .rounding(Rounding::same(tp.rounding))
                     .inner_margin(Margin::symmetric(8.0, 5.0))
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(err).size(10.5).color(tp.accent_neg)).wrap());
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let btn_reserve = if !has_api_key { 126.0 } else { 28.0 };
+                            let msg_w = (ui.available_width() - btn_reserve).max(90.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(msg_w, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_max_width(msg_w);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(err_txt).size(10.5).color(tp.accent_neg),
+                                        )
+                                        .wrap(),
+                                    );
+                                },
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                if ui
+                                    .add(flat_btn(
+                                        rt_bold("×", 10.5, tp.accent_neg),
+                                        tp.bg_card,
+                                        tp.accent_neg.linear_multiply(0.55),
+                                        tp.rounding,
+                                    ))
+                                    .on_hover_text("Đóng thông báo lỗi")
+                                    .clicked()
+                                {
+                                    app.shrine_ui.ocr_error = None;
+                                }
+                                if !has_api_key
+                                    && ui
+                                        .add(flat_btn(
+                                            rt_bold("Mở cài đặt AI", 9.8, tp.accent_warn),
+                                            tp.bg_warn,
+                                            tp.accent_warn.linear_multiply(0.65),
+                                            tp.rounding,
+                                        ))
+                                        .clicked()
+                                {
+                                    app.shrine_ui.show_ai_settings = true;
+                                }
+                            });
+                        });
                     });
             }
 
             if app.shrine_ui.show_ai_settings {
                 wiki_divider(ui, &tp);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
                     ui.label(RichText::new("Gemini Key:").size(10.5).color(tp.text_muted));
+                    let key_w = (ui.available_width() - 122.0).max(96.0);
                     let resp = ui.add_sized(
-                        [(ui.available_width() - 4.0).max(120.0), 22.0],
+                        [key_w, 23.0],
                         TextEdit::singleline(&mut app.shrine_cfg.gemini_api_key)
-                            .password(true)
+                            .password(!app.shrine_ui.show_api_key)
                             .hint_text("AIza... (lưu cục bộ tại %AppData%\\ZetaDeepwokenTool\\)"),
                     );
                     if resp.changed() {
                         *cfg_changed = true;
+                        if !app.shrine_cfg.gemini_api_key.trim().is_empty() {
+                            app.shrine_ui.ocr_error = None;
+                        }
+                    }
+                    let vis_lbl = if app.shrine_ui.show_api_key { "Ẩn" } else { "Hiện" };
+                    if ui
+                        .add(flat_btn(
+                            RichText::new(vis_lbl).size(10.0).color(tp.text_main),
+                            tp.bg_input,
+                            tp.border_inner,
+                            tp.rounding,
+                        ))
+                        .on_hover_text("Hiện hoặc ẩn Gemini API Key")
+                        .clicked()
+                    {
+                        app.shrine_ui.show_api_key = !app.shrine_ui.show_api_key;
+                    }
+                    if ui
+                        .add(flat_btn(
+                            rt_bold("Dán key", 10.0, tp.accent_pos),
+                            tp.bg_pos,
+                            tp.accent_pos.linear_multiply(0.55),
+                            tp.rounding,
+                        ))
+                        .on_hover_text("Dán Gemini API Key từ Clipboard text")
+                        .clicked()
+                    {
+                        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                            Ok(txt) => {
+                                let trimmed = txt.trim();
+                                if trimmed.is_empty() {
+                                    *toast_msg = Some("Clipboard text đang trống.".to_string());
+                                } else {
+                                    app.shrine_cfg.gemini_api_key = trimmed.to_string();
+                                    app.shrine_ui.ocr_error = None;
+                                    *cfg_changed = true;
+                                    *toast_msg = Some(
+                                        "Đã dán và lưu cục bộ Gemini API Key.".to_string(),
+                                    );
+                                }
+                            }
+                            Err(_) => {
+                                *toast_msg =
+                                    Some("Không đọc được text từ Clipboard để dán key.".to_string());
+                            }
+                        }
                     }
                 });
+                if !app.shrine_cfg.gemini_api_key.trim().is_empty() {
+                    ui.label(
+                        RichText::new("Đã cấu hình API Key (lưu cục bộ tại %AppData%\\ZetaDeepwokenTool\\).")
+                            .size(9.5)
+                            .color(tp.accent_pos),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new("Lấy API Key miễn phí tại aistudio.google.com/apikey để quét ảnh bằng AI.")
+                            .size(9.5)
+                            .color(tp.accent_warn),
+                    );
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Model:").size(10.5).color(tp.text_muted));
                     ComboBox::from_id_salt("shrine_gemini_model")
@@ -810,7 +1070,7 @@ fn draw_ocr_and_input_card(
             }
         };
 
-        let mut draw_right = |app: &mut BalancerApp, ui: &mut egui::Ui| {
+        let mut draw_right = |app: &mut BalancerApp, ui: &mut egui::Ui, toast_msg: &mut Option<String>| {
             ui.spacing_mut().item_spacing.y = 5.0;
             ui.horizontal(|ui| {
                 ui.label(rt_bold("Nhập / Dán text danh sách Talent (mỗi dòng 1 tên)", 10.5, tp.text_main));
@@ -863,36 +1123,64 @@ fn draw_ocr_and_input_card(
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
-                    draw_left(app, ui);
+                    draw_left(app, ui, toast_msg);
                 });
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
-                    draw_right(app, ui);
+                    draw_right(app, ui, toast_msg);
                 });
             });
         } else {
-            draw_left(app, ui);
+            draw_left(app, ui, toast_msg);
             wiki_divider(ui, &tp);
-            draw_right(app, ui);
+            draw_right(app, ui, toast_msg);
         }
+
+        // Full-width Drag & Drop box and Thumbnail Preview strip
+        draw_image_queue_strip(app, ui, &tp, toast_msg);
 
         // Collapsible manager to add/remove individual scanned talents
         wiki_divider(ui, &tp);
         let scanned_cnt = app.state.scanned_talents.len();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-            let arrow = if app.shrine_ui.show_scanned_manager { "▾" } else { "▸" };
-            let toggle_lbl = format!("{} Quản lý talent đã quét ({})", arrow, scanned_cnt);
-            if ui
-                .add(flat_btn(
-                    rt_bold(toggle_lbl, 10.5, tp.text_main),
-                    if app.shrine_ui.show_scanned_manager { tp.accent_soft } else { tp.bg_input },
-                    if app.shrine_ui.show_scanned_manager { tp.border_outer } else { tp.border_inner },
-                    tp.rounding,
+            let toggle_resp = Frame::none()
+                .fill(if app.shrine_ui.show_scanned_manager {
+                    tp.accent_soft
+                } else {
+                    tp.bg_input
+                })
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    if app.shrine_ui.show_scanned_manager {
+                        tp.border_outer
+                    } else {
+                        tp.border_inner
+                    },
                 ))
-                .on_hover_text("Mở để xem, thêm nhanh 1 talent hoặc xóa lẻ từng mục OCR bị đọc sai")
-                .clicked()
-            {
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::symmetric(8.0, 4.5))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        paint_chevron(ui, app.shrine_ui.show_scanned_manager, tp.text_main);
+                        ui.label(rt_bold(
+                            format!("Quản lý talent đã quét ({})", scanned_cnt),
+                            10.5,
+                            tp.text_main,
+                        ));
+                    });
+                })
+                .response;
+            let toggle_click = ui
+                .interact(
+                    toggle_resp.rect,
+                    ui.id().with("shrine_scanned_toggle"),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Mở để xem, thêm nhanh 1 talent hoặc xóa lẻ từng mục OCR bị đọc sai");
+            if toggle_click.clicked() {
                 app.shrine_ui.show_scanned_manager = !app.shrine_ui.show_scanned_manager;
             }
             if !app.shrine_ui.show_scanned_manager {
@@ -933,16 +1221,25 @@ fn draw_ocr_and_input_card(
                                 quick_add_submit = true;
                             }
 
-                            if ui
-                                .add_enabled(
-                                    !app.shrine_ui.quick_add_talent.trim().is_empty(),
-                                    flat_btn(
-                                        rt_bold("Thêm", 10.5, tp.header_text),
-                                        tp.header_bg,
-                                        tp.border_outer,
-                                        tp.rounding,
-                                    ),
+                            let can_add = !app.shrine_ui.quick_add_talent.trim().is_empty();
+                            let add_btn = if can_add {
+                                flat_btn(
+                                    rt_bold("Thêm", 10.5, tp.header_text),
+                                    tp.header_bg,
+                                    tp.border_outer,
+                                    tp.rounding,
                                 )
+                            } else {
+                                flat_btn(
+                                    RichText::new("Thêm").size(10.5).color(tp.text_dim),
+                                    tp.bg_input,
+                                    tp.divider,
+                                    tp.rounding,
+                                )
+                            };
+                            if ui
+                                .add_enabled(can_add, add_btn)
+                                .on_disabled_hover_text("Nhập tên talent trước khi bấm Thêm.")
                                 .clicked()
                             {
                                 quick_add_submit = true;
@@ -2338,6 +2635,419 @@ fn show_talent_tooltip(
     if let Some(hint) = action_hint {
         wiki_divider(ui, tp);
         ui.label(RichText::new(hint).size(9.5).color(tp.text_dim));
+    }
+}
+
+fn paint_chevron(ui: &mut egui::Ui, expanded: bool, color: Color32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+    let c = r.center();
+    let pts = if expanded {
+        vec![
+            Pos2::new(c.x - 3.5, c.y - 2.0),
+            Pos2::new(c.x + 3.5, c.y - 2.0),
+            Pos2::new(c.x, c.y + 3.0),
+        ]
+    } else {
+        vec![
+            Pos2::new(c.x - 2.0, c.y - 3.5),
+            Pos2::new(c.x + 3.0, c.y),
+            Pos2::new(c.x - 2.0, c.y + 3.5),
+        ]
+    };
+    ui.painter().add(Shape::convex_polygon(pts, color, Stroke::NONE));
+}
+
+fn fit_image_size(src_w: f32, src_h: f32, max_w: f32, max_h: f32) -> Vec2 {
+    if src_w <= 0.0 || src_h <= 0.0 || max_w <= 0.0 || max_h <= 0.0 {
+        return Vec2::new(max_w.max(1.0), max_h.max(1.0));
+    }
+    let scale = (max_w / src_w).min(max_h / src_h);
+    Vec2::new((src_w * scale).max(1.0), (src_h * scale).max(1.0))
+}
+
+fn draw_image_queue_strip(
+    app: &mut BalancerApp,
+    ui: &mut egui::Ui,
+    tp: &theme::ThemePalette,
+    toast_msg: &mut Option<String>,
+) {
+    let hovered = app.shrine_ui.file_drop_hovered;
+    let is_empty = app.shrine_ui.pending_images.is_empty();
+    let loading = app.shrine_ui.img_loading;
+
+    let (fill, stroke) = if hovered {
+        (tp.bg_pos, Stroke::new(1.8_f32, tp.accent_pos))
+    } else if is_empty {
+        (tp.bg_input, Stroke::new(1.0_f32, tp.border_inner))
+    } else {
+        (tp.bg_input, Stroke::new(1.0_f32, tp.divider))
+    };
+
+    Frame::none()
+        .fill(fill)
+        .stroke(stroke)
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(10.0, 8.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+
+            if loading {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(rt_bold(
+                        "Đang tải & tạo ảnh xem trước (không treo giao diện)...",
+                        10.5,
+                        tp.accent_pos,
+                    ));
+                });
+            }
+
+            if is_empty {
+                if !loading {
+                    let msg = if hovered {
+                        "Thả ảnh PNG / JPG / WebP / BMP vào đây để thêm vào hàng chờ OCR!"
+                    } else {
+                        "Kéo thả ảnh vào đây  •  bấm \"Chọn ảnh...\"  •  hoặc chụp màn hình (Win+Shift+S) rồi bấm Ctrl+V"
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        let col = if hovered { tp.accent_pos } else { tp.text_dim };
+                        let txt = if hovered {
+                            rt_bold(msg, 10.5, col)
+                        } else {
+                            RichText::new(msg).size(10.2).color(col)
+                        };
+                        ui.label(txt);
+                    });
+                }
+                return;
+            }
+
+            let mut clear_all = false;
+            let mut remove_idx: Option<usize> = None;
+            let mut open_zoom: Option<usize> = None;
+            let total = app.shrine_ui.pending_images.len();
+
+            ui.horizontal(|ui| {
+                ui.label(rt_bold(
+                    format!("Hàng chờ ảnh ({})", total),
+                    10.5,
+                    tp.text_main,
+                ));
+                ui.label(
+                    RichText::new(if hovered {
+                        "•  Thả thêm ảnh để nối vào hàng chờ"
+                    } else {
+                        "•  Bấm vào ảnh để phóng to kiểm tra chữ"
+                    })
+                    .size(9.8)
+                    .color(if hovered { tp.accent_pos } else { tp.text_dim }),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(flat_btn(
+                            RichText::new("Xóa hết ảnh").size(10.0).color(tp.accent_neg),
+                            tp.bg_neg,
+                            tp.accent_neg.linear_multiply(0.55),
+                            tp.rounding,
+                        ))
+                        .on_hover_text("Xóa toàn bộ ảnh khỏi hàng chờ quét OCR")
+                        .clicked()
+                    {
+                        clear_all = true;
+                    }
+                });
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                for (i, item) in app.shrine_ui.pending_images.iter().enumerate() {
+                    let card_w = 132.0;
+                    let box_w = 120.0;
+                    let box_h = 72.0;
+
+                    Frame::none()
+                        .fill(tp.bg_card)
+                        .stroke(Stroke::new(1.0_f32, tp.border_inner))
+                        .rounding(Rounding::same(tp.rounding))
+                        .inner_margin(Margin::same(5.0))
+                        .show(ui, |ui| {
+                            ui.set_width(box_w);
+                            ui.set_max_width(card_w);
+                            ui.spacing_mut().item_spacing.y = 4.0;
+
+                            let (img_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(box_w, box_h), Sense::hover());
+                            ui.painter()
+                                .rect_filled(img_rect, Rounding::same(tp.rounding), tp.header_bg);
+
+                            let click_resp = ui
+                                .interact(
+                                    img_rect,
+                                    ui.id().with(("shrine_thumb_click", i, item.full_png.len())),
+                                    Sense::click(),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(format!(
+                                    "Ảnh #{} ({}×{}) — bấm để xem phóng to",
+                                    i + 1,
+                                    item.orig_size[0],
+                                    item.orig_size[1]
+                                ));
+
+                            if let Some(ref tex) = item.thumb {
+                                let ts = tex.size_vec2();
+                                let fit = fit_image_size(ts.x, ts.y, box_w - 2.0, box_h - 2.0);
+                                let draw_rect = Rect::from_center_size(img_rect.center(), fit);
+                                ui.painter().image(
+                                    tex.id(),
+                                    draw_rect,
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            } else {
+                                let g = ui.painter().layout_no_wrap(
+                                    "Không preview".to_string(),
+                                    FontId::proportional(9.0),
+                                    tp.header_text_muted,
+                                );
+                                ui.painter().galley(
+                                    img_rect.center() - g.size() * 0.5,
+                                    g,
+                                    tp.header_text_muted,
+                                );
+                            }
+
+                            if click_resp.hovered() {
+                                ui.painter().rect_stroke(
+                                    img_rect,
+                                    Rounding::same(tp.rounding),
+                                    Stroke::new(1.5_f32, tp.accent_pos),
+                                );
+                            }
+                            if click_resp.clicked() {
+                                open_zoom = Some(i);
+                            }
+
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let dim_txt = if item.orig_size[0] > 0 && item.orig_size[1] > 0 {
+                                    format!("#{} {}×{}", i + 1, item.orig_size[0], item.orig_size[1])
+                                } else {
+                                    format!("#{} {}", i + 1, item.label)
+                                };
+                                let lbl_w = (box_w - 24.0).max(52.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(lbl_w, 18.0),
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| {
+                                        ui.set_max_width(lbl_w);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(dim_txt)
+                                                    .size(9.2)
+                                                    .color(tp.text_muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui
+                                        .add_sized(
+                                            [18.0, 18.0],
+                                            egui::Button::new(
+                                                rt_bold("×", 10.0, tp.accent_neg),
+                                            )
+                                            .fill(tp.bg_neg)
+                                            .stroke(Stroke::new(
+                                                1.0_f32,
+                                                tp.accent_neg.linear_multiply(0.45),
+                                            ))
+                                            .rounding(Rounding::same(tp.rounding)),
+                                        )
+                                        .on_hover_text("Xóa ảnh này khỏi hàng chờ")
+                                        .clicked()
+                                    {
+                                        remove_idx = Some(i);
+                                    }
+                                });
+                            });
+                        });
+                }
+            });
+
+            if clear_all {
+                app.shrine_ui.clear_pending_images();
+                *toast_msg = Some("Đã xóa toàn bộ ảnh khỏi hàng chờ OCR.".to_string());
+            } else if let Some(ri) = remove_idx {
+                app.shrine_ui.remove_pending_image(ri);
+                *toast_msg = Some(format!("Đã xóa ảnh #{} khỏi hàng chờ.", ri + 1));
+            } else if let Some(zi) = open_zoom {
+                app.shrine_ui.zoom_image_idx = Some(zi);
+            }
+        });
+}
+
+fn draw_zoom_preview_window(
+    app: &mut BalancerApp,
+    ctx: &egui::Context,
+    tp: &theme::ThemePalette,
+) {
+    let Some(zidx) = app.shrine_ui.zoom_image_idx else {
+        app.shrine_ui.zoom_tex_cache = None;
+        return;
+    };
+    let count = app.shrine_ui.pending_images.len();
+    if zidx >= count {
+        app.shrine_ui.zoom_image_idx = None;
+        app.shrine_ui.zoom_tex_cache = None;
+        return;
+    }
+
+    let png_len = app.shrine_ui.pending_images[zidx].full_png.len();
+    let label = app.shrine_ui.pending_images[zidx].label.clone();
+    let orig = app.shrine_ui.pending_images[zidx].orig_size;
+
+    let need_decode = !matches!(
+        app.shrine_ui.zoom_tex_cache.as_ref(),
+        Some((ci, cl, _)) if *ci == zidx && *cl == png_len
+    );
+    if need_decode {
+        let decoded = image::load_from_memory(&app.shrine_ui.pending_images[zidx].full_png)
+            .ok()
+            .and_then(|d| {
+                let rgba = d.to_rgba8();
+                let w = rgba.width() as usize;
+                let h = rgba.height() as usize;
+                if w > 0 && h > 0 {
+                    let ci = egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw());
+                    Some(ctx.load_texture(
+                        format!("shrine_zoom_{}_{}", zidx, png_len),
+                        ci,
+                        egui::TextureOptions::LINEAR,
+                    ))
+                } else {
+                    None
+                }
+            });
+        app.shrine_ui.zoom_tex_cache = decoded.map(|t| (zidx, png_len, t));
+    }
+
+    let screen = ctx.screen_rect().size();
+    let max_win_w = (screen.x - 64.0).clamp(320.0, 1080.0);
+    let max_win_h = (screen.y - 110.0).clamp(240.0, 760.0);
+    let mut open = true;
+    let mut next_idx: Option<usize> = None;
+    let mut delete_cur = false;
+
+    Window::new(format!(
+        "Xem trước ảnh #{}/{} — {} ({}×{})",
+        zidx + 1,
+        count,
+        label,
+        orig[0],
+        orig[1]
+    ))
+    .id(egui::Id::new("shrine_image_zoom_window"))
+    .collapsible(false)
+    .resizable(false)
+    .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+    .open(&mut open)
+    .show(ctx, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let tex_opt = app
+            .shrine_ui
+            .zoom_tex_cache
+            .as_ref()
+            .map(|(_, _, t)| t)
+            .or_else(|| app.shrine_ui.pending_images[zidx].thumb.as_ref());
+
+        if let Some(tex) = tex_opt {
+            let ts = tex.size_vec2();
+            let fit = fit_image_size(ts.x, ts.y, max_win_w - 24.0, max_win_h - 68.0);
+            Frame::none()
+                .fill(tp.header_bg)
+                .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::same(4.0))
+                .show(ui, |ui| {
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        fit,
+                    )));
+                });
+        } else {
+            ui.label(
+                RichText::new("Không giải mã được ảnh xem trước.")
+                    .size(11.0)
+                    .color(tp.accent_neg),
+            );
+        }
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if count > 1 {
+                let prev = if zidx == 0 { count - 1 } else { zidx - 1 };
+                let next = if zidx + 1 >= count { 0 } else { zidx + 1 };
+                if ui
+                    .add(flat_btn(
+                        rt_bold("< Ảnh trước", 10.5, tp.text_main),
+                        tp.bg_input,
+                        tp.border_outer,
+                        tp.rounding,
+                    ))
+                    .clicked()
+                {
+                    next_idx = Some(prev);
+                }
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Ảnh sau >", 10.5, tp.text_main),
+                        tp.bg_input,
+                        tp.border_outer,
+                        tp.rounding,
+                    ))
+                    .clicked()
+                {
+                    next_idx = Some(next);
+                }
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Đóng (Esc)", 10.5, tp.header_text),
+                        tp.header_bg,
+                        tp.border_outer,
+                        tp.rounding,
+                    ))
+                    .clicked()
+                {
+                    app.shrine_ui.zoom_image_idx = None;
+                }
+                if ui
+                    .add(flat_btn(
+                        RichText::new("Xóa ảnh này").size(10.5).color(tp.accent_neg),
+                        tp.bg_neg,
+                        tp.accent_neg.linear_multiply(0.55),
+                        tp.rounding,
+                    ))
+                    .clicked()
+                {
+                    delete_cur = true;
+                }
+            });
+        });
+    });
+
+    if !open {
+        app.shrine_ui.zoom_image_idx = None;
+        app.shrine_ui.zoom_tex_cache = None;
+    } else if delete_cur {
+        app.shrine_ui.remove_pending_image(zidx);
+    } else if let Some(ni) = next_idx {
+        app.shrine_ui.zoom_image_idx = Some(ni);
     }
 }
 

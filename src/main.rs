@@ -45,6 +45,25 @@ fn pal() -> ThemePalette {
 const SCRIM: Color32 = Color32::from_rgba_premultiplied(8, 12, 10, 175);
 const WIKI_HOVER_DEBOUNCE: Duration = Duration::from_millis(125);
 
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetAsyncKeyState(v_key: i32) -> i16;
+}
+
+#[cfg(windows)]
+fn is_ctrl_v_down() -> bool {
+    const VK_CONTROL: i32 = 0x11;
+    const VK_V: i32 = 0x56;
+    // SAFETY: GetAsyncKeyState is a stateless Win32 query taking a virtual-key code.
+    unsafe { GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_V) < 0 }
+}
+
+#[cfg(not(windows))]
+fn is_ctrl_v_down() -> bool {
+    false
+}
+
 const FONT_BOLD_NAME: &str = "bold";
 
 fn rgb(c: [u8; 3]) -> Color32 {
@@ -227,6 +246,7 @@ struct BalancerApp {
 
     shrine_cfg: shrine::ShrineConfig,
     shrine_ui: ui::shrine::ShrineUiState,
+    ctrl_v_was_down: bool,
 }
 
 impl BalancerApp {
@@ -302,6 +322,7 @@ impl BalancerApp {
 
             shrine_cfg: shrine::load_config(),
             shrine_ui: ui::shrine::ShrineUiState::default(),
+            ctrl_v_was_down: false,
         }
     }
 
@@ -476,6 +497,71 @@ impl BalancerApp {
         let _ = shrine::save_build_progress(&self.state.build_name, &prog);
     }
 
+    fn poll_shrine_image_loads(&mut self, ctx: &egui::Context) {
+        let clip_res = self.shrine_ui.clip_rx.as_ref().map(|rx| rx.try_recv());
+        if let Some(res) = clip_res {
+            match res {
+                Ok(Ok(img)) => {
+                    let lbl = img.label.clone();
+                    self.shrine_ui.clip_rx = None;
+                    self.shrine_ui.img_loading = self.shrine_ui.img_rx.is_some();
+                    self.shrine_ui.push_loaded_image(ctx, img);
+                    self.show_toast(format!("Đã dán ảnh từ Clipboard ({})", lbl));
+                }
+                Ok(Err(e)) => {
+                    self.shrine_ui.clip_rx = None;
+                    self.shrine_ui.img_loading = self.shrine_ui.img_rx.is_some();
+                    self.shrine_ui.ocr_error = Some(e);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(60));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.shrine_ui.clip_rx = None;
+                    self.shrine_ui.img_loading = self.shrine_ui.img_rx.is_some();
+                    self.shrine_ui.ocr_error =
+                        Some("Tiến trình đọc ảnh từ Clipboard bị gián đoạn.".to_string());
+                }
+            }
+        }
+
+        let img_res = self.shrine_ui.img_rx.as_ref().map(|rx| rx.try_recv());
+        if let Some(res) = img_res {
+            match res {
+                Ok(batch) => {
+                    self.shrine_ui.img_rx = None;
+                    self.shrine_ui.img_loading = self.shrine_ui.clip_rx.is_some();
+                    let loaded_count = batch.images.len();
+                    let err_count = batch.errors.len();
+                    for img in batch.images {
+                        self.shrine_ui.push_loaded_image(ctx, img);
+                    }
+                    if !batch.errors.is_empty() {
+                        self.shrine_ui.ocr_error = Some(batch.errors.join("\n"));
+                    }
+                    if loaded_count > 0 && err_count > 0 {
+                        self.show_toast(format!(
+                            "Đã thêm {} ảnh ({} lỗi)",
+                            loaded_count, err_count
+                        ));
+                    } else if loaded_count > 0 {
+                        self.show_toast(format!("Đã thêm {} ảnh để quét AI", loaded_count));
+                    } else if err_count > 0 {
+                        self.show_toast(format!("Không thể tải ảnh ({} lỗi)", err_count));
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(60));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.shrine_ui.img_rx = None;
+                    self.shrine_ui.img_loading = self.shrine_ui.clip_rx.is_some();
+                    self.shrine_ui.ocr_error = Some("Tiến trình tải ảnh bị gián đoạn.".to_string());
+                }
+            }
+        }
+    }
+
     fn poll_shrine_ocr(&mut self, ctx: &egui::Context) {
         let Some(ref rx) = self.shrine_ui.ocr_rx else {
             return;
@@ -484,22 +570,31 @@ impl BalancerApp {
             Ok(Ok(names)) => {
                 self.shrine_ui.ocr_loading = false;
                 self.shrine_ui.ocr_rx = None;
-                let mut added = 0usize;
-                for nm in names {
-                    if !self
-                        .state
-                        .scanned_talents
-                        .iter()
-                        .any(|x| x.eq_ignore_ascii_case(&nm))
-                    {
-                        self.state.scanned_talents.push(nm);
-                        added += 1;
-                    }
-                }
+                let valid_incoming = names
+                    .iter()
+                    .filter(|s| !shrine::normalize_talent_key(s).is_empty())
+                    .count();
+                let (merged, added) = shrine::comparator::dedupe_scanned_talents(
+                    &self.state.scanned_talents,
+                    &names,
+                    shrine::talents_db(),
+                    &self.state.imported_talents,
+                    self.shrine_cfg.fuzzy_threshold,
+                );
+                let skipped = valid_incoming.saturating_sub(added);
+                self.state.scanned_talents = merged;
                 self.shrine_ui.pending_images.clear();
+                self.shrine_ui.zoom_image_idx = None;
                 self.shrine_ui.ocr_error = None;
                 self.persist_shrine_progress();
-                self.show_toast(format!("Đã quét Gemini AI: thêm {} talent mới!", added));
+                if skipped > 0 {
+                    self.show_toast(format!(
+                        "Đã quét Gemini AI: thêm {} talent mới (bỏ qua {} trùng)!",
+                        added, skipped
+                    ));
+                } else {
+                    self.show_toast(format!("Đã quét Gemini AI: thêm {} talent mới!", added));
+                }
             }
             Ok(Err(e)) => {
                 self.shrine_ui.ocr_loading = false;
@@ -522,17 +617,19 @@ impl BalancerApp {
             self.active_tab = AppTab::Mantras;
             self.focus_search = true;
         }
-        if self.active_tab == AppTab::Shrine
+        let can_paste = ctx.input(|i| i.focused)
+            && self.active_tab == AppTab::Shrine
             && !ctx.wants_keyboard_input()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::V))
-        {
-            match self.shrine_ui.paste_clipboard_image() {
-                Ok(lbl) => self.show_toast(format!("Đã dán ảnh từ Clipboard ({})", lbl)),
-                Err(e) => self.shrine_ui.ocr_error = Some(e),
-            }
+            && !self.any_modal_open();
+        let ctrl_v_down = is_ctrl_v_down();
+        if can_paste && ctrl_v_down && !self.ctrl_v_was_down {
+            self.shrine_ui.start_clipboard_paste();
         }
+        self.ctrl_v_was_down = ctrl_v_down;
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.show_reset_confirm {
+            if self.shrine_ui.zoom_image_idx.is_some() {
+                self.shrine_ui.zoom_image_idx = None;
+            } else if self.show_reset_confirm {
                 self.show_reset_confirm = false;
             } else if self.show_theme_modal {
                 self.show_theme_modal = false;
@@ -812,8 +909,25 @@ impl eframe::App for BalancerApp {
 
         self.poll_updater(ctx);
         self.poll_url_fetch(ctx);
+        self.poll_shrine_image_loads(ctx);
         self.poll_shrine_ocr(ctx);
         self.handle_shortcuts(ctx);
+
+        if self.active_tab == AppTab::Shrine {
+            self.shrine_ui.file_drop_hovered = !ctx.input(|i| i.raw.hovered_files.is_empty());
+            let dropped_paths: Vec<std::path::PathBuf> = ctx.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect()
+            });
+            if !dropped_paths.is_empty() {
+                self.shrine_ui.start_files_load(dropped_paths);
+            }
+        } else {
+            self.shrine_ui.file_drop_hovered = false;
+        }
 
         self.wiki_hover_frame = None;
         self.wiki_sidebar_hovered = false;

@@ -1,31 +1,95 @@
 use base64::Engine;
-use image::{imageops::FilterType, ImageFormat, RgbaImage};
+use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
 use std::collections::BTreeSet;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
 const MAX_OCR_DIM: u32 = 1800;
+const MAX_THUMB_DIM: u32 = 220;
+const CLIPBOARD_RETRY_ATTEMPTS: usize = 8;
+const CLIPBOARD_RETRY_DELAY_MS: u64 = 20;
 
-fn encode_downscaled_png(img: image::DynamicImage) -> Result<Vec<u8>, String> {
-    if img.width() == 0 || img.height() == 0 {
-        return Err("Ảnh rỗng (kích thước 0×0).".to_string());
-    }
-    let scaled = if img.width() > MAX_OCR_DIM || img.height() > MAX_OCR_DIM {
-        img.resize(MAX_OCR_DIM, MAX_OCR_DIM, FilterType::Triangle)
-    } else {
-        img
-    };
-    let mut buf = Cursor::new(Vec::new());
-    scaled
-        .write_to(&mut buf, ImageFormat::Png)
-        .map_err(|e| format!("Không mã hóa được ảnh PNG: {}", e))?;
-    Ok(buf.into_inner())
+#[derive(Debug, Clone)]
+pub struct LoadedImage {
+    pub full_png: Vec<u8>,
+    pub thumb_rgba: Vec<u8>,
+    pub thumb_size: [usize; 2],
+    pub orig_size: [u32; 2],
+    pub label: String,
 }
 
-pub fn load_image_file_png(path: &Path) -> Result<(Vec<u8>, String), String> {
+#[derive(Debug, Clone, Default)]
+pub struct BatchLoadResult {
+    pub images: Vec<LoadedImage>,
+    pub errors: Vec<String>,
+}
+
+fn is_supported_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "bmp"
+            )
+        })
+}
+
+fn fix_all_zero_alpha(rgba: &mut RgbaImage) {
+    if rgba.width() == 0 || rgba.height() == 0 {
+        return;
+    }
+    if rgba.pixels().all(|p| p[3] == 0) {
+        for p in rgba.pixels_mut() {
+            p[3] = 255;
+        }
+    }
+}
+
+fn build_loaded_image(img: DynamicImage, label: String) -> Result<LoadedImage, String> {
+    let orig_w = img.width();
+    let orig_h = img.height();
+    if orig_w == 0 || orig_h == 0 {
+        return Err("Ảnh rỗng (kích thước 0×0).".to_string());
+    }
+
+    // Some screenshot tools/BMP clipboard sources leave every pixel's alpha channel at 0.
+    let mut rgba = img.into_rgba8();
+    fix_all_zero_alpha(&mut rgba);
+    let normalized = DynamicImage::ImageRgba8(rgba);
+
+    let ocr_img = if orig_w > MAX_OCR_DIM || orig_h > MAX_OCR_DIM {
+        normalized.resize(MAX_OCR_DIM, MAX_OCR_DIM, FilterType::Triangle)
+    } else {
+        normalized
+    };
+    let mut buf = Cursor::new(Vec::new());
+    ocr_img
+        .write_to(&mut buf, ImageFormat::Png)
+        .map_err(|e| format!("Không mã hóa được ảnh PNG: {}", e))?;
+
+    let thumb_img = if ocr_img.width() > MAX_THUMB_DIM || ocr_img.height() > MAX_THUMB_DIM {
+        ocr_img.resize(MAX_THUMB_DIM, MAX_THUMB_DIM, FilterType::Triangle)
+    } else {
+        ocr_img
+    };
+    let thumb_w = thumb_img.width().max(1) as usize;
+    let thumb_h = thumb_img.height().max(1) as usize;
+    let thumb_rgba = thumb_img.into_rgba8().into_raw();
+
+    Ok(LoadedImage {
+        full_png: buf.into_inner(),
+        thumb_rgba,
+        thumb_size: [thumb_w, thumb_h],
+        orig_size: [orig_w, orig_h],
+        label,
+    })
+}
+
+fn load_image_file(path: &Path) -> Result<LoadedImage, String> {
     let img = image::open(path)
         .map_err(|e| format!("Không mở/giải mã được ảnh '{}': {}", path.display(), e))?;
     let label = path
@@ -33,27 +97,123 @@ pub fn load_image_file_png(path: &Path) -> Result<(Vec<u8>, String), String> {
         .and_then(|s| s.to_str())
         .unwrap_or("screenshot.png")
         .to_string();
-    let bytes = encode_downscaled_png(img)?;
-    Ok((bytes, label))
+    build_loaded_image(img, label)
 }
 
-pub fn read_clipboard_image_png() -> Result<(Vec<u8>, String), String> {
+fn format_clipboard_error(err: &arboard::Error) -> String {
+    match err {
+        arboard::Error::ClipboardOccupied => {
+            "Clipboard đang bị ứng dụng khác giữ (vd. Snipping Tool/Discord) — hãy thử bấm dán lại sau 1 giây."
+                .to_string()
+        }
+        arboard::Error::ConversionFailure => {
+            "Không giải mã được định dạng ảnh trong Clipboard — thử lưu thành PNG rồi kéo thả vào đây."
+                .to_string()
+        }
+        arboard::Error::ContentNotAvailable => {
+            "Clipboard hiện không có ảnh — hãy chụp Win+Shift+S, copy ảnh hoặc copy file .png/.jpg rồi dán."
+                .to_string()
+        }
+        arboard::Error::ClipboardNotSupported => {
+            "Hệ thống hiện không hỗ trợ đọc ảnh từ Clipboard — hãy chọn hoặc kéo thả file ảnh."
+                .to_string()
+        }
+        _ => format!("Không đọc được ảnh từ Clipboard: {}", err),
+    }
+}
+
+fn read_clipboard_image() -> Result<LoadedImage, String> {
     let mut clipboard =
         arboard::Clipboard::new().map_err(|e| format!("Không mở được Clipboard: {}", e))?;
-    let img_data = clipboard
-        .get_image()
-        .map_err(|_| "Clipboard hiện không có ảnh — hãy chụp Win+Shift+S rồi bấm Ctrl+V.".to_string())?;
-    if img_data.width == 0 || img_data.height == 0 {
-        return Err("Ảnh trong Clipboard rỗng (0×0).".to_string());
+
+    let mut last_err = None;
+    let mut img_opt = None;
+    for attempt in 0..=CLIPBOARD_RETRY_ATTEMPTS {
+        match clipboard.get_image() {
+            Ok(img) => {
+                img_opt = Some(img);
+                break;
+            }
+            Err(arboard::Error::ClipboardOccupied) if attempt < CLIPBOARD_RETRY_ATTEMPTS => {
+                last_err = Some(arboard::Error::ClipboardOccupied);
+                thread::sleep(Duration::from_millis(CLIPBOARD_RETRY_DELAY_MS));
+            }
+            Err(e) => {
+                last_err = Some(e);
+                break;
+            }
+        }
     }
-    let rgba = RgbaImage::from_raw(
-        img_data.width as u32,
-        img_data.height as u32,
-        img_data.bytes.into_owned(),
-    )
-    .ok_or_else(|| "Dữ liệu ảnh trong Clipboard không hợp lệ.".to_string())?;
-    let bytes = encode_downscaled_png(image::DynamicImage::ImageRgba8(rgba))?;
-    Ok((bytes, format!("Clipboard {}×{}", img_data.width, img_data.height)))
+
+    if let Some(img_data) = img_opt {
+        if img_data.width == 0 || img_data.height == 0 {
+            return Err("Ảnh trong Clipboard rỗng (0×0).".to_string());
+        }
+        let (Ok(w), Ok(h)) = (u32::try_from(img_data.width), u32::try_from(img_data.height)) else {
+            return Err("Kích thước ảnh trong Clipboard vượt giới hạn hợp lệ.".to_string());
+        };
+        let label = format!("Clipboard {}×{}", w, h);
+        let rgba = RgbaImage::from_raw(w, h, img_data.bytes.into_owned())
+            .ok_or_else(|| "Dữ liệu ảnh trong Clipboard không hợp lệ.".to_string())?;
+        return build_loaded_image(DynamicImage::ImageRgba8(rgba), label);
+    }
+
+    // Fallback: user copied image file(s) in Windows File Explorer (CF_HDROP).
+    if !matches!(last_err, Some(arboard::Error::ClipboardOccupied)) {
+        if let Ok(paths) = clipboard.get().file_list() {
+            if !paths.is_empty() {
+                if let Some(img_path) = paths
+                    .into_iter()
+                    .find(|p| is_supported_image_path(p) && p.is_file())
+                {
+                    return load_image_file(&img_path);
+                }
+                return Err(
+                    "Clipboard đang chứa file nhưng không phải ảnh (.png/.jpg/.jpeg/.webp/.bmp)."
+                        .to_string(),
+                );
+            }
+        }
+    }
+
+    match last_err {
+        Some(err) => Err(format_clipboard_error(&err)),
+        None => Err(format_clipboard_error(&arboard::Error::ContentNotAvailable)),
+    }
+}
+
+pub fn spawn_clipboard_load_thread() -> Receiver<Result<LoadedImage, String>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(read_clipboard_image());
+    });
+    rx
+}
+
+pub fn spawn_files_load_thread(paths: Vec<PathBuf>) -> Receiver<BatchLoadResult> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut out = BatchLoadResult::default();
+        for path in paths {
+            if !is_supported_image_path(&path) {
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("file");
+                out.errors.push(format!(
+                    "Bỏ qua '{}' — chỉ hỗ trợ ảnh .png/.jpg/.jpeg/.webp/.bmp.",
+                    name
+                ));
+                continue;
+            }
+            match load_image_file(&path) {
+                Ok(img) => out.images.push(img),
+                Err(e) => out.errors.push(e),
+            }
+        }
+        let _ = tx.send(out);
+    });
+    rx
 }
 
 fn validate_ocr_request(api_key: &str, images_png: &[Vec<u8>]) -> Result<(), String> {
@@ -317,5 +477,63 @@ mod tests {
         });
         let err2 = extract_gemini_talents_from_response(&truncated).unwrap_err();
         assert!(err2.contains("MAX_TOKENS"));
+    }
+
+    #[test]
+    fn fix_all_zero_alpha_sets_opaque_only_when_entirely_transparent() {
+        let mut all_zero = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 0]));
+        fix_all_zero_alpha(&mut all_zero);
+        assert!(all_zero.pixels().all(|p| *p == image::Rgba([10, 20, 30, 255])));
+
+        let mut mixed = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 0]));
+        mixed.put_pixel(1, 1, image::Rgba([10, 20, 30, 128]));
+        fix_all_zero_alpha(&mut mixed);
+        assert_eq!(*mixed.get_pixel(0, 0), image::Rgba([10, 20, 30, 0]));
+        assert_eq!(*mixed.get_pixel(1, 1), image::Rgba([10, 20, 30, 128]));
+    }
+
+    #[test]
+    fn build_loaded_image_downscales_ocr_and_thumbnail_and_rejects_empty() {
+        let empty = DynamicImage::ImageRgba8(RgbaImage::new(0, 0));
+        assert!(build_loaded_image(empty, "empty".into()).is_err());
+
+        let big = DynamicImage::ImageRgba8(RgbaImage::from_pixel(2400, 1200, image::Rgba([50, 90, 130, 0])));
+        let loaded = build_loaded_image(big, "big.png".into()).expect("loaded big image");
+        assert_eq!(loaded.label, "big.png");
+        assert_eq!(loaded.orig_size, [2400, 1200]);
+        assert_eq!(loaded.thumb_size, [220, 110]);
+        assert_eq!(loaded.thumb_rgba.len(), 220 * 110 * 4);
+        assert_eq!(loaded.thumb_rgba[3], 255);
+        assert!(loaded.full_png.starts_with(&[137, 80, 78, 71]));
+        let decoded = image::load_from_memory(&loaded.full_png).expect("decode full png");
+        assert_eq!((decoded.width(), decoded.height()), (1800, 900));
+
+        let small = DynamicImage::ImageRgba8(RgbaImage::from_pixel(120, 60, image::Rgba([1, 2, 3, 255])));
+        let small_loaded = build_loaded_image(small, "small.png".into()).expect("loaded small image");
+        assert_eq!(small_loaded.orig_size, [120, 60]);
+        assert_eq!(small_loaded.thumb_size, [120, 60]);
+        assert_eq!(small_loaded.thumb_rgba.len(), 120 * 60 * 4);
+    }
+
+    #[test]
+    fn supported_image_path_and_clipboard_error_messages() {
+        for ok in ["a.png", "b.JPG", "c.jpeg", "d.WebP", "e.bmp"] {
+            assert!(is_supported_image_path(Path::new(ok)), "expected ok: {}", ok);
+        }
+        for bad in ["a.txt", "b.json", "c", "d.gif"] {
+            assert!(!is_supported_image_path(Path::new(bad)), "expected bad: {}", bad);
+        }
+
+        let m_occ = format_clipboard_error(&arboard::Error::ClipboardOccupied);
+        let m_conv = format_clipboard_error(&arboard::Error::ConversionFailure);
+        let m_empty = format_clipboard_error(&arboard::Error::ContentNotAvailable);
+        let m_unsup = format_clipboard_error(&arboard::Error::ClipboardNotSupported);
+        let m_unk = format_clipboard_error(&arboard::Error::Unknown {
+            description: "boom".to_string(),
+        });
+        assert_ne!(m_occ, m_empty);
+        assert_ne!(m_conv, m_empty);
+        assert_ne!(m_unsup, m_empty);
+        assert!(m_unk.contains("boom"));
     }
 }
