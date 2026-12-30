@@ -679,6 +679,12 @@ pub fn build_progress_plan(
     }
 
     // Add target mantras as non-card-count mantra rows + schedule them into Post-Shrine/early steps.
+    let obtained_mantras_norm: BTreeSet<String> = prog
+        .obtained_mantras
+        .iter()
+        .map(|s| normalize_talent_key(s))
+        .filter(|s| !s.is_empty())
+        .collect();
     let mut seen_mantras = BTreeSet::new();
     let mut scheduled_mantras: Vec<(String, i32)> = Vec::new();
     for mname in target_mantras {
@@ -687,7 +693,7 @@ pub fn build_progress_plan(
             continue;
         }
         let from_scan = scanned_norm.contains(&nk);
-        let from_manual = manual_norm.contains(&nk);
+        let from_manual = manual_norm.contains(&nk) || obtained_mantras_norm.contains(&nk);
         let taken = from_scan || from_manual;
         let draw_p = post_start_power.min(20);
         let hands = (20 - draw_p + 1).max(1);
@@ -930,6 +936,402 @@ pub fn build_progress_plan(
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct StatIncrement {
+    pub stat: String,
+    pub short: &'static str,
+    pub from: i32,
+    pub to: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct NextStep {
+    pub increments: Vec<StatIncrement>,
+    pub point_cost: i32,
+    pub unlocked_talents: Vec<String>,
+    pub is_pre_shrine: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClosestUnlock {
+    pub name: String,
+    #[allow(dead_code)]
+    pub norm_key: String,
+    pub rarity: String,
+    pub missing_pts: i32,
+    pub missing_summary: String,
+    pub missing_prereqs: Vec<String>,
+    #[allow(dead_code)]
+    pub is_pre_shrine: bool,
+    pub feasible_in_build: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NextPlan {
+    pub pre_shrine_steps: Vec<NextStep>,
+    pub post_shrine_steps: Vec<NextStep>,
+    pub closest_pre: Vec<ClosestUnlock>,
+    pub closest_post: Vec<ClosestUnlock>,
+    pub ready_now: Vec<String>,
+}
+
+fn short_stat_static(ck: &str) -> &'static str {
+    CANONICAL_STATS
+        .iter()
+        .find(|(k, _)| *k == ck)
+        .map(|(_, short)| *short)
+        .unwrap_or("STAT")
+}
+
+struct NextCandidate {
+    name: String,
+    norm_key: String,
+    rarity: String,
+    reqs: BTreeMap<String, i32>,
+    prereqs: Vec<(String, String)>,
+    is_pre: bool,
+}
+
+fn missing_prereq_names(c: &NextCandidate, have_norm: &BTreeSet<String>) -> Vec<String> {
+    c.prereqs
+        .iter()
+        .filter(|(_, pk)| !have_norm.contains(pk))
+        .map(|(display, _)| display.clone())
+        .collect()
+}
+
+fn compute_increments(reqs: &BTreeMap<String, i32>, cur: &BTreeMap<String, i32>) -> (Vec<StatIncrement>, i32) {
+    let mut incs = Vec::new();
+    let mut cost = 0i32;
+    for (rk, &rv) in reqs {
+        if rv <= 0 {
+            continue;
+        }
+        let ck = canonical_stat_key(rk);
+        let from = cur.get(&ck).copied().unwrap_or(0);
+        if rv > from {
+            cost += rv - from;
+            incs.push(StatIncrement {
+                stat: ck.clone(),
+                short: short_stat_static(&ck),
+                from,
+                to: rv,
+            });
+        }
+    }
+    incs.sort_by(|a, b| a.short.cmp(b.short));
+    (incs, cost)
+}
+
+fn absorb_zero_cost(
+    candidates: &[NextCandidate],
+    sim_stats: &BTreeMap<String, i32>,
+    sim_have: &mut BTreeSet<String>,
+) -> Vec<String> {
+    let mut unlocked = Vec::new();
+    loop {
+        let mut added_any = false;
+        for c in candidates {
+            if sim_have.contains(&c.norm_key) {
+                continue;
+            }
+            if reqs_satisfied(&c.reqs, sim_stats) && missing_prereq_names(c, sim_have).is_empty() {
+                sim_have.insert(c.norm_key.clone());
+                unlocked.push(c.name.clone());
+                added_any = true;
+            }
+        }
+        if !added_any {
+            break;
+        }
+    }
+    unlocked
+}
+
+fn simulate_next_phase(
+    candidates: &[NextCandidate],
+    cap_stats: &BTreeMap<String, i32>,
+    sim_stats: &mut BTreeMap<String, i32>,
+    sim_have: &mut BTreeSet<String>,
+    is_pre_phase: bool,
+    max_steps: usize,
+) -> Vec<NextStep> {
+    let mut steps = Vec::new();
+    // Absorb already-unlocked zero-cost prereqs silently so dependent steps stay unblocked.
+    let _ = absorb_zero_cost(candidates, sim_stats, sim_have);
+
+    while steps.len() < max_steps {
+        let mut best: Option<(i32, usize, i32, &NextCandidate, Vec<StatIncrement>)> = None;
+
+        for c in candidates {
+            if sim_have.contains(&c.norm_key) {
+                continue;
+            }
+            if !missing_prereq_names(c, sim_have).is_empty() {
+                continue;
+            }
+            if !cap_stats.is_empty() && !reqs_satisfied(&c.reqs, cap_stats) {
+                continue;
+            }
+            let (incs, cost) = compute_increments(&c.reqs, sim_stats);
+            if cost <= 0 {
+                continue;
+            }
+
+            let mut trial_stats = sim_stats.clone();
+            for inc in &incs {
+                trial_stats.insert(inc.stat.clone(), inc.to);
+            }
+            let mut trial_have = sim_have.clone();
+            let cascade_unlocked = absorb_zero_cost(candidates, &trial_stats, &mut trial_have);
+            let cascade_count = cascade_unlocked.len();
+            let r_rank = rarity_rank(&c.rarity);
+
+            let is_better = match &best {
+                None => true,
+                Some((bc, bk, br, bcand, _)) => {
+                    cost.cmp(bc)
+                        .then_with(|| bk.cmp(&cascade_count))
+                        .then_with(|| r_rank.cmp(br))
+                        .then_with(|| c.name.cmp(&bcand.name))
+                        .is_lt()
+                }
+            };
+            if is_better {
+                best = Some((cost, cascade_count, r_rank, c, incs));
+            }
+        }
+
+        let Some((point_cost, _, _, _chosen, increments)) = best else {
+            break;
+        };
+
+        for inc in &increments {
+            sim_stats.insert(inc.stat.clone(), inc.to);
+        }
+        let unlocked_talents = absorb_zero_cost(candidates, sim_stats, sim_have);
+        steps.push(NextStep {
+            increments,
+            point_cost,
+            unlocked_talents,
+            is_pre_shrine: is_pre_phase,
+        });
+    }
+
+    steps
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_next_plan(
+    target_talents: &[String],
+    obtained_norm: &BTreeSet<String>,
+    db: &[TalentDef],
+    has_pre_shrine: bool,
+    pre_stats: &BTreeMap<String, i32>,
+    post_stats: &BTreeMap<String, i32>,
+    current_stats: &BTreeMap<String, i32>,
+    shrine_done: bool,
+    filter_non_power: bool,
+) -> NextPlan {
+    let pre_norm = normalize_stat_map(pre_stats);
+    let post_norm = normalize_stat_map(post_stats);
+    let cur_norm = normalize_stat_map(current_stats);
+    let effective_has_pre = has_pre_shrine && !pre_norm.is_empty();
+    let final_cap = if !post_norm.is_empty() {
+        &post_norm
+    } else {
+        &pre_norm
+    };
+
+    let db_map: BTreeMap<String, &TalentDef> = db
+        .iter()
+        .map(|d| (normalize_talent_key(&d.name), d))
+        .collect();
+    let initial_have: BTreeSet<String> = obtained_norm
+        .iter()
+        .map(|s| normalize_talent_key(s))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut seen_targets = BTreeSet::new();
+    let mut candidates: Vec<NextCandidate> = Vec::new();
+    for tname in target_talents {
+        let nk = normalize_talent_key(tname);
+        if nk.is_empty() || !seen_targets.insert(nk.clone()) {
+            continue;
+        }
+        let def = db_map.get(&nk).copied();
+        let cat = def.map(|d| d.category.as_str()).unwrap_or("");
+        let rar = def.map(|d| d.rarity.as_str()).unwrap_or("");
+        if filter_non_power && is_not_from_card(tname, cat, rar) {
+            continue;
+        }
+        let reqs = def.map(|d| d.reqs.clone()).unwrap_or_default();
+        let prereqs = def
+            .map(|d| {
+                d.prereqs
+                    .iter()
+                    .filter_map(|p| {
+                        let pk = normalize_talent_key(p);
+                        (!pk.is_empty()).then(|| (p.clone(), pk))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let is_pre = is_pre_shrine_talent(def, effective_has_pre, &pre_norm, &post_norm);
+        candidates.push(NextCandidate {
+            name: tname.clone(),
+            norm_key: nk,
+            rarity: rar.to_string(),
+            reqs,
+            prereqs,
+            is_pre,
+        });
+    }
+
+    // Immediate ready_now against current_stats + obtained_norm.
+    let mut ready_candidates: Vec<&NextCandidate> = candidates
+        .iter()
+        .filter(|c| {
+            !initial_have.contains(&c.norm_key)
+                && reqs_satisfied(&c.reqs, &cur_norm)
+                && missing_prereq_names(c, &initial_have).is_empty()
+        })
+        .collect();
+    ready_candidates.sort_by(|a, b| {
+        b.is_pre
+            .cmp(&a.is_pre)
+            .then_with(|| rarity_rank(&a.rarity).cmp(&rarity_rank(&b.rarity)))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let ready_now: Vec<String> = ready_candidates.iter().map(|c| c.name.clone()).collect();
+    let ready_set: BTreeSet<String> = ready_candidates.iter().map(|c| c.norm_key.clone()).collect();
+
+    // Closest unlocks split into Pre-Shrine and Post-Shrine (up to 12 each).
+    let mut closest_pre = Vec::new();
+    let mut closest_post = Vec::new();
+    for c in &candidates {
+        if initial_have.contains(&c.norm_key) || ready_set.contains(&c.norm_key) {
+            continue;
+        }
+        let cap_map = if c.is_pre { &pre_norm } else { final_cap };
+        let (incs, missing_pts) = compute_increments(&c.reqs, &cur_norm);
+        let missing_summary = incs
+            .iter()
+            .map(|i| format!("+{} {}", i.to - i.from, i.short))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let missing_prereqs = missing_prereq_names(c, &initial_have);
+        let feasible_in_build = cap_map.is_empty() || reqs_satisfied(&c.reqs, cap_map);
+
+        let entry = ClosestUnlock {
+            name: c.name.clone(),
+            norm_key: c.norm_key.clone(),
+            rarity: c.rarity.clone(),
+            missing_pts,
+            missing_summary,
+            missing_prereqs,
+            is_pre_shrine: c.is_pre,
+            feasible_in_build,
+        };
+        if c.is_pre {
+            closest_pre.push(entry);
+        } else {
+            closest_post.push(entry);
+        }
+    }
+    let sort_closest = |list: &mut Vec<ClosestUnlock>| {
+        list.sort_by(|a, b| {
+            a.missing_pts
+                .cmp(&b.missing_pts)
+                .then_with(|| a.missing_prereqs.len().cmp(&b.missing_prereqs.len()))
+                .then_with(|| rarity_rank(&a.rarity).cmp(&rarity_rank(&b.rarity)))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        list.truncate(12);
+    };
+    sort_closest(&mut closest_pre);
+    sort_closest(&mut closest_post);
+
+    // Greedy optimal leveling simulation (capped at 60 steps total).
+    let mut sim_have = initial_have;
+    let pre_shrine_steps = if effective_has_pre && !shrine_done {
+        let pre_cands: Vec<NextCandidate> = candidates
+            .into_iter()
+            .filter(|c| c.is_pre)
+            .collect();
+        let mut pre_sim_stats = cur_norm.clone();
+        let steps = simulate_next_phase(&pre_cands, &pre_norm, &mut pre_sim_stats, &mut sim_have, true, 60);
+        // Re-collect post candidates from target_talents cleanly below.
+        let mut post_cands = Vec::new();
+        let mut seen_post = BTreeSet::new();
+        for tname in target_talents {
+            let nk = normalize_talent_key(tname);
+            if nk.is_empty() || !seen_post.insert(nk.clone()) {
+                continue;
+            }
+            let def = db_map.get(&nk).copied();
+            let cat = def.map(|d| d.category.as_str()).unwrap_or("");
+            let rar = def.map(|d| d.rarity.as_str()).unwrap_or("");
+            if filter_non_power && is_not_from_card(tname, cat, rar) {
+                continue;
+            }
+            let is_pre = is_pre_shrine_talent(def, effective_has_pre, &pre_norm, &post_norm);
+            if is_pre {
+                continue;
+            }
+            let reqs = def.map(|d| d.reqs.clone()).unwrap_or_default();
+            let prereqs = def
+                .map(|d| {
+                    d.prereqs
+                        .iter()
+                        .filter_map(|p| {
+                            let pk = normalize_talent_key(p);
+                            (!pk.is_empty()).then(|| (p.clone(), pk))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            post_cands.push(NextCandidate {
+                name: tname.clone(),
+                norm_key: nk,
+                rarity: rar.to_string(),
+                reqs,
+                prereqs,
+                is_pre: false,
+            });
+        }
+        let max_post = 60usize.saturating_sub(steps.len());
+        let mut post_sim_stats = cur_norm;
+        let post_steps = simulate_next_phase(&post_cands, final_cap, &mut post_sim_stats, &mut sim_have, false, max_post);
+        return NextPlan {
+            pre_shrine_steps: steps,
+            post_shrine_steps: post_steps,
+            closest_pre,
+            closest_post,
+            ready_now,
+        };
+    } else {
+        Vec::new()
+    };
+
+    let post_cands: Vec<NextCandidate> = candidates
+        .into_iter()
+        .filter(|c| !c.is_pre || shrine_done)
+        .collect();
+    let max_post = 60usize.saturating_sub(pre_shrine_steps.len());
+    let mut post_sim_stats = cur_norm;
+    let post_shrine_steps = simulate_next_phase(&post_cands, final_cap, &mut post_sim_stats, &mut sim_have, false, max_post);
+
+    NextPlan {
+        pre_shrine_steps,
+        post_shrine_steps,
+        closest_pre,
+        closest_post,
+        ready_now,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,6 +1352,7 @@ mod tests {
                     .collect(),
                 is_pre_shrine_hint: true,
                 desc: "Reduces incoming PEN.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Ghost".into(),
@@ -958,6 +1361,7 @@ mod tests {
                 reqs: [("agility".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: true,
                 desc: "Phase out during dodge.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Exoskeleton".into(),
@@ -966,6 +1370,7 @@ mod tests {
                 reqs: [("fortitude".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: false,
                 desc: "Grants natural armor.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Warrior's Respite".into(),
@@ -974,6 +1379,7 @@ mod tests {
                 reqs: BTreeMap::new(),
                 is_pre_shrine_hint: false,
                 desc: "Regen faster out of combat.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Deepbound".into(),
@@ -982,6 +1388,7 @@ mod tests {
                 reqs: BTreeMap::new(),
                 is_pre_shrine_hint: false,
                 desc: String::new(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Oath: Arcwarder".into(),
@@ -990,6 +1397,7 @@ mod tests {
                 reqs: BTreeMap::new(),
                 is_pre_shrine_hint: false,
                 desc: String::new(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Unbounded".into(),
@@ -998,6 +1406,7 @@ mod tests {
                 reqs: BTreeMap::new(),
                 is_pre_shrine_hint: false,
                 desc: String::new(),
+                ..Default::default()
             },
         ];
         let pre: BTreeMap<String, i32> = [
@@ -1148,5 +1557,122 @@ mod tests {
         );
         assert!(after_shrine.steps[8].done);
         assert!(after_shrine.steps[9].is_next && after_shrine.steps[9].power == 10);
+
+        // Obtained mantra tracking reflects into have_talents.
+        prog.obtained_mantras.insert("Strong Left".into());
+        let with_mantra = build_progress_plan(
+            &targets,
+            &["Strong Left".into()],
+            &[],
+            &BTreeSet::new(),
+            &db,
+            true,
+            &pre,
+            &post,
+            &final_stats,
+            9,
+            &prog,
+        );
+        assert!(with_mantra.have_talents.iter().any(|r| r.is_mantra && r.name == "Strong Left" && r.taken));
+    }
+
+    #[test]
+    fn build_next_plan_respects_prereqs_cheapest_first_cascade_and_closest() {
+        let db = vec![
+            TalentDef {
+                name: "Ready Card".into(),
+                rarity: "Common".into(),
+                reqs: [("fortitude".into(), 10)].into_iter().collect(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Cheap Prereq".into(),
+                rarity: "Common".into(),
+                reqs: [("fortitude".into(), 25)].into_iter().collect(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Dependent Card".into(),
+                rarity: "Rare".into(),
+                reqs: [("fortitude".into(), 25)].into_iter().collect(),
+                prereqs: vec!["Cheap Prereq".into()],
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Expensive Card".into(),
+                rarity: "Advanced".into(),
+                reqs: [("fortitude".into(), 50)].into_iter().collect(),
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Blocked Card".into(),
+                rarity: "Rare".into(),
+                reqs: [("agility".into(), 30)].into_iter().collect(),
+                prereqs: vec!["Missing External Prereq".into()],
+                ..Default::default()
+            },
+            TalentDef {
+                name: "Pre Card".into(),
+                rarity: "Advanced".into(),
+                reqs: [("fortitude".into(), 90)].into_iter().collect(),
+                is_pre_shrine_hint: true,
+                ..Default::default()
+            },
+        ];
+        let targets: Vec<String> = db.iter().map(|d| d.name.clone()).collect();
+        let pre: BTreeMap<String, i32> = [("fortitude".into(), 90)].into_iter().collect();
+        let post: BTreeMap<String, i32> = [("fortitude".into(), 65), ("agility".into(), 30)]
+            .into_iter()
+            .collect();
+        let cur: BTreeMap<String, i32> = [("fortitude".into(), 20)].into_iter().collect();
+
+        let np = build_next_plan(
+            &targets,
+            &BTreeSet::new(),
+            &db,
+            true,
+            &pre,
+            &post,
+            &cur,
+            false,
+            true,
+        );
+        assert_eq!(np.ready_now, vec!["Ready Card"]);
+        assert_eq!(np.pre_shrine_steps.len(), 1);
+        assert_eq!(np.pre_shrine_steps[0].point_cost, 70);
+        assert_eq!(np.pre_shrine_steps[0].unlocked_talents, vec!["Pre Card"]);
+        assert!(np.pre_shrine_steps[0].is_pre_shrine);
+
+        // Cheapest step first (20->25 FTD = +5 pts) absorbs Cheap Prereq + cascading Dependent Card!
+        assert_eq!(np.post_shrine_steps.len(), 2);
+        assert_eq!(np.post_shrine_steps[0].point_cost, 5);
+        assert_eq!(
+            np.post_shrine_steps[0].unlocked_talents,
+            vec!["Cheap Prereq", "Dependent Card"]
+        );
+        assert_eq!(np.post_shrine_steps[1].point_cost, 25);
+        assert_eq!(np.post_shrine_steps[1].unlocked_talents, vec!["Expensive Card"]);
+
+        assert!(np.closest_pre.iter().any(|c| c.name == "Pre Card" && c.missing_pts == 70));
+        let blocked = np
+            .closest_post
+            .iter()
+            .find(|c| c.name == "Blocked Card")
+            .expect("blocked card in closest_post");
+        assert_eq!(blocked.missing_prereqs, vec!["Missing External Prereq"]);
+        assert!(blocked.feasible_in_build);
+
+        let after = build_next_plan(
+            &targets,
+            &BTreeSet::new(),
+            &db,
+            true,
+            &pre,
+            &post,
+            &cur,
+            true,
+            true,
+        );
+        assert!(after.pre_shrine_steps.is_empty());
     }
 }

@@ -988,6 +988,7 @@ mod tests {
                 reqs: [("agility".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: true,
                 desc: "Sample mobility talent.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Reinforced Armor".into(),
@@ -996,6 +997,7 @@ mod tests {
                 reqs: [("fortitude".into(), 90), ("willpower".into(), 30)].into_iter().collect(),
                 is_pre_shrine_hint: true,
                 desc: "Sample pre-shrine defense talent.".into(),
+                ..Default::default()
             },
             TalentDef {
                 name: "Exoskeleton".into(),
@@ -1004,6 +1006,7 @@ mod tests {
                 reqs: [("fortitude".into(), 40)].into_iter().collect(),
                 is_pre_shrine_hint: false,
                 desc: "Sample bastion talent.".into(),
+                ..Default::default()
             },
         ];
         let pre: BTreeMap<String, i32> = [

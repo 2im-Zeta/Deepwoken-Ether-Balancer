@@ -5,6 +5,7 @@ mod builder_fetch;
 mod card_export;
 mod equipment;
 mod model;
+mod overlay;
 mod progress;
 mod shrine;
 mod theme;
@@ -255,6 +256,13 @@ struct BalancerApp {
     progress_read_stats_loading: bool,
     progress_read_stats_error: Option<String>,
     last_always_on_top: bool,
+
+    overlay: overlay::OverlayHandle,
+    available_monitors: Vec<shrine::ocr::MonitorInfo>,
+    screen_scan_rx: Option<Receiver<Result<shrine::ocr::ScreenScanResult, String>>>,
+    screen_scan_loading: bool,
+    screen_scan_error: Option<String>,
+    last_scan_matches: Vec<overlay::OverlayMarker>,
 }
 
 impl BalancerApp {
@@ -338,6 +346,13 @@ impl BalancerApp {
             progress_read_stats_loading: false,
             progress_read_stats_error: None,
             last_always_on_top: false,
+
+            overlay: overlay::OverlayHandle::start(),
+            available_monitors: shrine::ocr::list_monitors(),
+            screen_scan_rx: None,
+            screen_scan_loading: false,
+            screen_scan_error: None,
+            last_scan_matches: Vec::new(),
         }
     }
 
@@ -700,6 +715,204 @@ impl BalancerApp {
         }
     }
 
+    fn refresh_monitors(&mut self) {
+        self.available_monitors = shrine::ocr::list_monitors();
+        if self.available_monitors.is_empty()
+            || self.progress_state.selected_monitor >= self.available_monitors.len()
+        {
+            self.progress_state.selected_monitor = 0;
+        }
+    }
+
+    fn start_screen_scan(&mut self) {
+        if self.screen_scan_loading {
+            return;
+        }
+        self.overlay.hide();
+        self.screen_scan_error = None;
+        self.screen_scan_loading = true;
+        let mon_idx = if self.available_monitors.is_empty() {
+            0
+        } else {
+            self.progress_state
+                .selected_monitor
+                .min(self.available_monitors.len() - 1)
+        };
+        self.screen_scan_rx = Some(shrine::ocr::spawn_screen_scan_thread(mon_idx));
+    }
+
+    fn poll_screen_scan(&mut self, ctx: &egui::Context) {
+        let res = self.screen_scan_rx.as_ref().map(|rx| rx.try_recv());
+        let Some(res) = res else {
+            return;
+        };
+        match res {
+            Ok(Ok(scan)) => {
+                self.screen_scan_loading = false;
+                self.screen_scan_rx = None;
+
+                let db = shrine::talents_db();
+                // Compare BEFORE merging this scan so offered cards still match missing targets.
+                let cmp_before = shrine::comparator::compare_talents(
+                    &self.state.imported_talents,
+                    &self.state.scanned_talents,
+                    &self.state.manual_acquired_talents,
+                    db,
+                    self.state.has_pre_shrine,
+                    &self.state.pre_shrine_stats,
+                    &self.state.post_shrine_stats,
+                    self.state.current_power.clamp(0, 20),
+                    self.state.shrine_power.clamp(1, 20),
+                    self.shrine_cfg.filter_non_power,
+                    self.shrine_cfg.fuzzy_threshold,
+                );
+                let pre_missing_keys: std::collections::BTreeSet<String> = cmp_before
+                    .pre_shrine_missing
+                    .iter()
+                    .map(|e| e.norm_key.clone())
+                    .collect();
+                let post_missing_keys: std::collections::BTreeSet<String> = cmp_before
+                    .post_shrine_obtainable
+                    .iter()
+                    .map(|e| e.norm_key.clone())
+                    .collect();
+
+                let (merged, added) = shrine::comparator::dedupe_scanned_talents(
+                    &self.state.scanned_talents,
+                    &scan.raw_names,
+                    db,
+                    &self.state.imported_talents,
+                    self.shrine_cfg.fuzzy_threshold,
+                );
+                self.state.scanned_talents = merged;
+                self.persist_shrine_progress();
+
+                let mut best_by_key: BTreeMap<String, (f64, bool, overlay::OverlayMarker)> =
+                    BTreeMap::new();
+                for b in &scan.boxes {
+                    let Some((canon, score)) = shrine::comparator::fuzzy_match_talent(
+                        &b.text,
+                        db,
+                        &self.state.imported_talents,
+                        self.shrine_cfg.fuzzy_threshold,
+                    ) else {
+                        continue;
+                    };
+                    let nk = shrine::normalize_talent_key(&canon);
+                    if nk.is_empty() {
+                        continue;
+                    }
+                    let (is_pre, kind, badge) = if pre_missing_keys.contains(&nk) {
+                        (true, overlay::MarkerKind::BestPreShrine, "PRE-SHRINE TAKE")
+                    } else if post_missing_keys.contains(&nk) {
+                        (false, overlay::MarkerKind::InBuild, "BUILD")
+                    } else {
+                        continue;
+                    };
+                    let replace = best_by_key
+                        .get(&nk)
+                        .is_none_or(|(prev_score, _, _)| score > *prev_score);
+                    if replace {
+                        best_by_key.insert(
+                            nk,
+                            (
+                                score,
+                                is_pre,
+                                overlay::OverlayMarker {
+                                    label: canon,
+                                    badge: badge.to_string(),
+                                    x: b.x,
+                                    y: b.y,
+                                    w: b.w,
+                                    h: b.h,
+                                    kind,
+                                },
+                            ),
+                        );
+                    }
+                }
+
+                let has_pre = best_by_key.values().any(|(_, is_pre, _)| *is_pre);
+                let mut markers: Vec<overlay::OverlayMarker> = if has_pre {
+                    best_by_key.into_values().map(|(_, _, m)| m).collect()
+                } else {
+                    let mut entries: Vec<(String, f64, overlay::OverlayMarker)> = best_by_key
+                        .into_iter()
+                        .map(|(k, (sc, _, m))| (k, sc, m))
+                        .collect();
+                    if !entries.is_empty() {
+                        let rarity_rank = |nk: &str| -> u8 {
+                            db.iter()
+                                .find(|d| shrine::normalize_talent_key(&d.name) == nk)
+                                .map(|d| match d.rarity.trim().to_ascii_lowercase().as_str() {
+                                    "advanced" | "legendary" => 3,
+                                    "rare" => 2,
+                                    "common" => 1,
+                                    _ => 0,
+                                })
+                                .unwrap_or(0)
+                        };
+                        if let Some(best_idx) = entries
+                            .iter()
+                            .enumerate()
+                            .max_by(|(_, (ka, sa, ma)), (_, (kb, sb, mb))| {
+                                rarity_rank(ka)
+                                    .cmp(&rarity_rank(kb))
+                                    .then_with(|| sa.total_cmp(sb))
+                                    .then_with(|| mb.label.cmp(&ma.label))
+                            })
+                            .map(|(i, _)| i)
+                        {
+                            if let Some((_, _, m)) = entries.get_mut(best_idx) {
+                                m.kind = overlay::MarkerKind::Best;
+                                m.badge = "TAKE".to_string();
+                            }
+                        }
+                    }
+                    entries.into_iter().map(|(_, _, m)| m).collect()
+                };
+                markers.sort_by(|a, b| a.y.cmp(&b.y).then_with(|| a.x.cmp(&b.x)));
+
+                let raw_count = scan.raw_names.len();
+                let match_count = markers.len();
+                self.last_scan_matches = markers.clone();
+                if self.progress_state.overlay_enabled && !markers.is_empty() {
+                    self.overlay.show_markers(scan.monitor, markers);
+                } else if markers.is_empty() {
+                    self.overlay.clear();
+                } else {
+                    self.overlay.hide();
+                }
+
+                if match_count == 0 {
+                    self.show_toast(format!(
+                        "Đã quét {} mục nhưng chưa khớp thẻ build nào đang thiếu.",
+                        raw_count
+                    ));
+                } else {
+                    self.show_toast(format!(
+                        "Đã quét màn hình: tìm thấy {} thẻ build ({} mới)!",
+                        match_count, added
+                    ));
+                }
+            }
+            Ok(Err(e)) => {
+                self.screen_scan_loading = false;
+                self.screen_scan_rx = None;
+                self.screen_scan_error = Some(e);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(80));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.screen_scan_loading = false;
+                self.screen_scan_rx = None;
+                self.screen_scan_error =
+                    Some("Tiến trình quét màn hình bị gián đoạn.".to_string());
+            }
+        }
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::F)) {
             self.active_tab = AppTab::Mantras;
@@ -1004,6 +1217,7 @@ impl eframe::App for BalancerApp {
         self.poll_shrine_image_loads(ctx);
         self.poll_shrine_ocr(ctx);
         self.poll_progress_read_stats(ctx);
+        self.poll_screen_scan(ctx);
         self.handle_shortcuts(ctx);
 
         if self.progress_state.popout_on_top != self.last_always_on_top {

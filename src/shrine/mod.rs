@@ -22,6 +22,11 @@ pub struct TalentDef {
     pub is_pre_shrine_hint: bool,
     #[serde(default)]
     pub desc: String,
+    #[serde(default)]
+    pub prereqs: Vec<String>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub mutual_exclusives: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,6 +336,116 @@ pub fn extract_shrine_from_builder_json(obj: &serde_json::Value) -> ExtractedShr
     }
 }
 
+/// Redistributes pre-shrine canonical stats using Deepwoken's Shrine of Order rules.
+/// Base and weapon stats are capped at `-25` max drop; attunements have no `-25` drop cap.
+pub fn shrine_of_order_redistribute(pre_stats: &BTreeMap<String, i32>) -> BTreeMap<String, i32> {
+    const MAX_REDUCTION: i32 = 25;
+    const CANONICAL: &[&str] = &[
+        "strength",
+        "fortitude",
+        "agility",
+        "intelligence",
+        "willpower",
+        "charisma",
+        "light",
+        "medium",
+        "heavy",
+        "flamecharm",
+        "frostdraw",
+        "thundercall",
+        "galebreathe",
+        "shadowcast",
+        "ironsing",
+        "bloodrend",
+    ];
+    let is_attunement = |k: &str| {
+        matches!(
+            k,
+            "flamecharm"
+                | "frostdraw"
+                | "thundercall"
+                | "galebreathe"
+                | "shadowcast"
+                | "ironsing"
+                | "bloodrend"
+        )
+    };
+
+    let mut pre_canon: BTreeMap<String, i32> = BTreeMap::new();
+    for (k, &v) in pre_stats {
+        if v <= 0 {
+            continue;
+        }
+        let ck = canonical_stat_key(k);
+        if CANONICAL.contains(&ck.as_str()) {
+            pre_canon
+                .entry(ck)
+                .and_modify(|cur| *cur = (*cur).max(v))
+                .or_insert(v);
+        }
+    }
+    if pre_canon.is_empty() {
+        return pre_stats.clone();
+    }
+
+    let affected: Vec<String> = pre_canon.keys().cloned().collect();
+    let total_points: i32 = pre_canon.values().copied().sum();
+    let mut out: BTreeMap<String, i32> = pre_canon.clone();
+    let mut bottlenecked: BTreeSet<String> = BTreeSet::new();
+
+    for _ in 0..32 {
+        let unlocked: Vec<&String> = affected
+            .iter()
+            .filter(|k| !bottlenecked.contains(*k))
+            .collect();
+        if unlocked.is_empty() {
+            break;
+        }
+        let locked_sum: i32 = bottlenecked
+            .iter()
+            .filter_map(|k| out.get(k).copied())
+            .sum();
+        let remaining_pool = (total_points - locked_sum).max(0);
+        let avg = remaining_pool / unlocked.len() as i32;
+
+        let mut hit_new_cap = false;
+        for k in &unlocked {
+            let pre_v = pre_canon.get(*k).copied().unwrap_or(0);
+            if !is_attunement(k) {
+                let floor_cap = (pre_v - MAX_REDUCTION).max(0);
+                if avg < floor_cap {
+                    out.insert((*k).clone(), floor_cap);
+                    bottlenecked.insert((*k).clone());
+                    hit_new_cap = true;
+                }
+            }
+        }
+        if !hit_new_cap {
+            let rem_pts = remaining_pool - avg * unlocked.len() as i32;
+            for (i, k) in unlocked.iter().enumerate() {
+                let extra = if (i as i32) < rem_pts { 1 } else { 0 };
+                out.insert((*k).clone(), (avg + extra).max(0));
+            }
+            break;
+        }
+    }
+
+    let out_sum: i32 = out.values().copied().sum();
+    if out_sum < total_points && !affected.is_empty() {
+        let mut deficit = total_points - out_sum;
+        let mut idx = 0usize;
+        while deficit > 0 {
+            let k = &affected[idx % affected.len()];
+            if let Some(v) = out.get_mut(k) {
+                *v += 1;
+                deficit -= 1;
+            }
+            idx += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,5 +484,55 @@ mod tests {
         let empty_desc: TalentDef = serde_json::from_str(empty_desc_json).expect("empty desc json");
         assert_eq!(empty_desc.name, "Reinforced Armor");
         assert_eq!(empty_desc.desc, "");
+        assert!(empty_desc.prereqs.is_empty());
+        assert!(empty_desc.mutual_exclusives.is_empty());
+
+        let with_links_json = r#"{
+            "name": "Biting Crosswind",
+            "prereqs": ["Blizzard Path: Snowdrifter"],
+            "mutual_exclusives": ["Saint Jay"]
+        }"#;
+        let with_links: TalentDef = serde_json::from_str(with_links_json).expect("links json");
+        assert_eq!(with_links.prereqs, vec!["Blizzard Path: Snowdrifter"]);
+        assert_eq!(with_links.mutual_exclusives, vec!["Saint Jay"]);
+    }
+
+    #[test]
+    fn shrine_of_order_redistribute_caps_base_and_allows_attunement_drop() {
+        assert!(shrine_of_order_redistribute(&BTreeMap::new()).is_empty());
+
+        let pre_base: BTreeMap<String, i32> = [
+            ("fortitude".into(), 90),
+            ("willpower".into(), 100),
+            ("agility".into(), 40),
+            ("strength".into(), 1),
+            ("intelligence".into(), 1),
+            ("charisma".into(), 1),
+        ]
+        .into_iter()
+        .collect();
+        let post_base = shrine_of_order_redistribute(&pre_base);
+        let pre_sum: i32 = pre_base.values().sum();
+        let post_sum: i32 = post_base.values().sum();
+        assert_eq!(post_sum, pre_sum);
+        assert_eq!(post_base.get("fortitude").copied(), Some(65));
+        assert_eq!(post_base.get("willpower").copied(), Some(75));
+        for (k, &pre_v) in &pre_base {
+            let post_v = post_base.get(k).copied().unwrap_or(0);
+            assert!(pre_v - post_v <= 25, "stat {} dropped more than 25", k);
+        }
+
+        let pre_att: BTreeMap<String, i32> = [
+            ("flamecharm".into(), 80),
+            ("fortitude".into(), 1),
+            ("strength".into(), 1),
+            ("agility".into(), 1),
+        ]
+        .into_iter()
+        .collect();
+        let post_att = shrine_of_order_redistribute(&pre_att);
+        assert_eq!(post_att.values().sum::<i32>(), 83);
+        let flm_post = post_att.get("flamecharm").copied().unwrap_or(80);
+        assert!(80 - flm_post > 25, "expected flamecharm to drop > 25, got {}", flm_post);
     }
 }

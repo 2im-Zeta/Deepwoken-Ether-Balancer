@@ -1,15 +1,20 @@
 use crate::progress::planner::{
-    build_progress_plan, PlanCardPick, PowerStep, ProgressPlan, ProgressTalentRow,
+    build_next_plan, build_progress_plan, ClosestUnlock, NextPlan, NextStep, PlanCardPick,
+    PowerStep, ProgressPlan, ProgressTalentRow,
 };
 use crate::progress::{
     estimate_power, parse_ingame_build_text, save_progress_state, ProgressTab, ProgressTalentSort,
     CANONICAL_STATS,
 };
-use crate::shrine::{self, comparator::dedupe_scanned_talents, ocr};
+use crate::shrine::{
+    self,
+    comparator::{dedupe_scanned_talents, fuzzy_match_talent},
+    normalize_talent_key, ocr, shrine_of_order_redistribute,
+};
 use crate::theme::wiki_divider;
 use crate::ui::flat_btn;
 use crate::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const DARK_SHEET_BG: Color32 = Color32::from_rgb(23, 28, 26); // #171C1A
 const DARK_SHEET_ROW: Color32 = Color32::from_rgb(31, 38, 35);
@@ -373,11 +378,41 @@ pub fn draw_sidebar(app: &mut BalancerApp, ui: &mut egui::Ui) {
                             &mut shrine_dirty,
                             &mut pending_toast,
                         ),
+                        ProgressTab::Next => {
+                            let effective_owned = build_effective_owned(app, db);
+                            let post_effective = if !app.state.post_shrine_stats.is_empty() {
+                                &app.state.post_shrine_stats
+                            } else {
+                                &app.state.final_stats
+                            };
+                            let next_plan = build_next_plan(
+                                &app.state.imported_talents,
+                                &effective_owned,
+                                db,
+                                app.state.has_pre_shrine,
+                                &app.state.pre_shrine_stats,
+                                post_effective,
+                                &app.progress_state.my_stats,
+                                app.progress_state.shrine_done,
+                                app.shrine_cfg.filter_non_power,
+                            );
+                            draw_next_tab(
+                                app,
+                                ui,
+                                &tp,
+                                &next_plan,
+                                inner_w,
+                                &mut prog_dirty,
+                                &mut shrine_dirty,
+                                &mut pending_toast,
+                            );
+                        }
                         ProgressTab::Talents => draw_talents_tab(
                             app,
                             ui,
                             &tp,
                             &plan,
+                            &target_mantras,
                             inner_w,
                             &mut prog_dirty,
                             &mut shrine_dirty,
@@ -462,16 +497,17 @@ fn draw_banner(
                 });
             });
 
-            // Horizontal tab strip: Plan | Talents | Live | Me
+            // Horizontal tab strip: Plan | Next | Talents | Live | Me
             let tabs = [
                 (ProgressTab::Plan, "Plan"),
+                (ProgressTab::Next, "Next"),
                 (ProgressTab::Talents, "Talents"),
                 (ProgressTab::Live, "Live"),
                 (ProgressTab::Me, "Me"),
             ];
             let avail = ui.available_width().max(200.0);
             let gap = 3.0;
-            let btn_w = ((avail - gap * (tabs.len() as f32 - 1.0)) / tabs.len() as f32).max(46.0);
+            let btn_w = ((avail - gap * (tabs.len() as f32 - 1.0)) / tabs.len() as f32).max(40.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for (tab, label) in tabs {
@@ -494,7 +530,7 @@ fn draw_banner(
                     if ui
                         .add_sized(
                             [btn_w, 22.0],
-                            egui::Button::new(rt_bold(label, 10.5, fg))
+                            egui::Button::new(rt_bold(label, 9.8, fg))
                                 .fill(fill)
                                 .stroke(Stroke::new(1.0_f32, border))
                                 .rounding(Rounding::same(tp.rounding)),
@@ -1596,25 +1632,486 @@ fn draw_stat_sheet_group(
 }
 
 // ---------------------------------------------------------------------------
-// Tab 2: Talents
+// Tab 2: Next (Optimal Stat Increment Planner)
 // ---------------------------------------------------------------------------
 
+fn build_effective_owned(app: &BalancerApp, db: &[shrine::TalentDef]) -> BTreeSet<String> {
+    let mut owned = BTreeSet::new();
+    for raw in &app.state.manual_acquired_talents {
+        let nk = normalize_talent_key(raw);
+        if !nk.is_empty() {
+            owned.insert(nk);
+        }
+    }
+    for raw in &app.state.scanned_talents {
+        let nk = normalize_talent_key(raw);
+        if !nk.is_empty() {
+            owned.insert(nk);
+        }
+        if let Some((matched, _)) = fuzzy_match_talent(
+            raw,
+            db,
+            &app.state.imported_talents,
+            app.shrine_cfg.fuzzy_threshold,
+        ) {
+            let mk = normalize_talent_key(&matched);
+            if !mk.is_empty() {
+                owned.insert(mk);
+            }
+        }
+    }
+    owned
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_next_tab(
+    app: &mut BalancerApp,
+    ui: &mut egui::Ui,
+    tp: &ThemePalette,
+    next_plan: &NextPlan,
+    inner_w: f32,
+    prog_dirty: &mut bool,
+    shrine_dirty: &mut bool,
+    pending_toast: &mut Option<String>,
+) {
+    let est_power = estimate_power(&app.progress_state.my_stats);
+    let stats_sum: i32 = app.progress_state.my_stats.values().copied().sum();
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(rt_bold(
+            format!("From Power {}", est_power),
+            10.8,
+            tp.text_main,
+        ));
+        ui.label(
+            RichText::new(format!("({} pts)", stats_sum))
+                .size(9.2)
+                .color(tp.text_dim),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add(
+                    egui::Button::new(rt_bold("Edit stats", 9.6, tp.accent_info))
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::new(0.0, 18.0)),
+                )
+                .on_hover_text("Mở tab Me để chỉnh chỉ số hiện tại")
+                .clicked()
+            {
+                app.progress_state.active_tab = ProgressTab::Me;
+                *prog_dirty = true;
+            }
+        });
+    });
+
+    // 1) Ready now chips
+    if !next_plan.ready_now.is_empty() {
+        Frame::none()
+            .fill(tp.bg_pos)
+            .stroke(Stroke::new(1.0_f32, tp.accent_pos.linear_multiply(0.75)))
+            .rounding(Rounding::same(tp.rounding))
+            .inner_margin(Margin::symmetric(8.0, 6.0))
+            .show(ui, |ui| {
+                let cw = (inner_w - 16.0).max(160.0);
+                ui.set_width(cw);
+                ui.spacing_mut().item_spacing.y = 5.0;
+                ui.label(rt_bold(
+                    format!("Sẵn sàng lấy ngay ({})", next_plan.ready_now.len()),
+                    10.2,
+                    tp.accent_pos,
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                    for name in &next_plan.ready_now {
+                        let resp = ui
+                            .add(
+                                egui::Button::new(rt_bold(name, 9.2, tp.accent_pos))
+                                    .fill(tp.bg_card)
+                                    .stroke(Stroke::new(1.0_f32, tp.accent_pos.linear_multiply(0.65)))
+                                    .rounding(Rounding::same(2.0))
+                                    .min_size(Vec2::new(0.0, 20.0)),
+                            )
+                            .on_hover_text("Đủ chỉ số và talent điều kiện — bấm để đánh dấu đã lấy");
+                        if resp.clicked() {
+                            let nk = normalize_talent_key(name);
+                            toggle_manual_talent(app, &nk, true, shrine_dirty);
+                            *pending_toast = Some(format!("Đã đánh dấu lấy: {}", name));
+                        }
+                    }
+                });
+            });
+    }
+
+    // 2) Pre-Shrine optimal steps
+    let show_pre = app.state.has_pre_shrine && !app.progress_state.shrine_done;
+    if show_pre && !next_plan.pre_shrine_steps.is_empty() {
+        draw_next_steps_section(
+            app,
+            ui,
+            tp,
+            "Lộ trình Pre-Shrine",
+            &next_plan.pre_shrine_steps,
+            true,
+            inner_w,
+            prog_dirty,
+            pending_toast,
+        );
+    }
+
+    // 3) Post-Shrine optimal steps
+    if !next_plan.post_shrine_steps.is_empty() {
+        draw_next_steps_section(
+            app,
+            ui,
+            tp,
+            "Lộ trình Post-Shrine",
+            &next_plan.post_shrine_steps,
+            false,
+            inner_w,
+            prog_dirty,
+            pending_toast,
+        );
+    }
+
+    // 4) Closest unlocks
+    if show_pre && !next_plan.closest_pre.is_empty() {
+        draw_closest_section(ui, tp, "Sắp mở khóa nhất (Pre-Shrine)", &next_plan.closest_pre, inner_w);
+    }
+    if !next_plan.closest_post.is_empty() {
+        draw_closest_section(ui, tp, "Sắp mở khóa nhất (Post-Shrine)", &next_plan.closest_post, inner_w);
+    }
+
+    if next_plan.ready_now.is_empty()
+        && (!show_pre || next_plan.pre_shrine_steps.is_empty())
+        && next_plan.post_shrine_steps.is_empty()
+        && (!show_pre || next_plan.closest_pre.is_empty())
+        && next_plan.closest_post.is_empty()
+    {
+        Frame::none()
+            .fill(tp.bg_input)
+            .stroke(Stroke::new(1.0_f32, tp.border_inner))
+            .rounding(Rounding::same(tp.rounding))
+            .inner_margin(Margin::same(10.0))
+            .show(ui, |ui| {
+                ui.set_width((inner_w - 20.0).max(160.0));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "Không còn bước tăng chỉ số cần thiết — đã mở hết talent khả thi hoặc chưa import build.",
+                        )
+                        .size(10.0)
+                        .color(tp.text_muted),
+                    )
+                    .wrap(),
+                );
+            });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_next_steps_section(
+    app: &mut BalancerApp,
+    ui: &mut egui::Ui,
+    tp: &ThemePalette,
+    heading: &str,
+    steps: &[NextStep],
+    is_pre: bool,
+    inner_w: f32,
+    prog_dirty: &mut bool,
+    pending_toast: &mut Option<String>,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.label(rt_bold(
+            format!("{} ({})", heading, steps.len()),
+            10.2,
+            if is_pre { tp.accent_warn } else { tp.text_main },
+        ));
+    });
+
+    for (idx, step) in steps.iter().enumerate() {
+        let is_first = idx == 0;
+        let inc_parts: Vec<String> = step
+            .increments
+            .iter()
+            .map(|inc| {
+                let delta = (inc.to - inc.from).max(0);
+                format!("+{} {} ({}→{})", delta, inc.short, inc.from, inc.to)
+            })
+            .collect();
+        let inc_summary = if inc_parts.is_empty() {
+            "0 pts (đủ stat)".to_string()
+        } else {
+            inc_parts.join(" · ")
+        };
+
+        let border_col = if is_first && is_pre {
+            tp.accent_warn
+        } else if is_first {
+            tp.accent_pos
+        } else {
+            tp.border_inner
+        };
+
+        Frame::none()
+            .fill(tp.bg_card)
+            .stroke(Stroke::new(if is_first { 1.3_f32 } else { 1.0_f32 }, border_col))
+            .rounding(Rounding::same(tp.rounding))
+            .inner_margin(Margin::symmetric(8.0, 6.0))
+            .show(ui, |ui| {
+                let cw = (inner_w - 16.0).max(160.0);
+                ui.set_width(cw);
+                ui.spacing_mut().item_spacing.y = 4.0;
+
+                ui.horizontal(|ui| {
+                    let left_w = (cw - 62.0).max(80.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(left_w);
+                            ui.add(
+                                egui::Label::new(rt_bold(
+                                    &inc_summary,
+                                    9.8,
+                                    if step.is_pre_shrine {
+                                        tp.accent_warn
+                                    } else {
+                                        tp.text_main
+                                    },
+                                ))
+                                .wrap(),
+                            );
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        small_pill(
+                            ui,
+                            &format!("+{} pts", step.point_cost),
+                            if step.point_cost == 0 {
+                                tp.bg_pos
+                            } else {
+                                tp.bg_input
+                            },
+                            if step.point_cost == 0 {
+                                tp.accent_pos
+                            } else {
+                                tp.text_main
+                            },
+                            tp.border_inner,
+                        );
+                    });
+                });
+
+                if !step.unlocked_talents.is_empty() {
+                    for (ti, tname) in step.unlocked_talents.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            paint_rarity_diamond(
+                                ui,
+                                if ti == 0 { "Rare" } else { "Common" },
+                                tp,
+                                9.5,
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    if ti == 0 {
+                                        rt_bold(tname, 9.6, tp.text_main)
+                                    } else {
+                                        RichText::new(tname).size(9.4).color(tp.accent_pos)
+                                    },
+                                )
+                                .wrap(),
+                            );
+                            if ti > 0 {
+                                small_pill(
+                                    ui,
+                                    "free",
+                                    tp.bg_pos,
+                                    tp.accent_pos,
+                                    tp.accent_pos.linear_multiply(0.55),
+                                );
+                            }
+                        });
+                    }
+                }
+
+                if ui
+                    .add_sized(
+                        [cw, 22.0],
+                        egui::Button::new(rt_bold("Áp dụng bước này", 9.6, DARK_SHEET_TEXT))
+                            .fill(if is_first { DARK_SHEET_BG } else { tp.accent_pos })
+                            .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                            .rounding(Rounding::same(tp.rounding)),
+                    )
+                    .on_hover_text("Ghi các chỉ số của bước này vào tab Me và lưu cục bộ")
+                    .clicked()
+                {
+                    for inc in &step.increments {
+                        app.progress_state
+                            .my_stats
+                            .insert(inc.stat.clone(), inc.to.clamp(0, 100));
+                    }
+                    *prog_dirty = true;
+                    *pending_toast = Some(format!("Đã áp dụng bước: {}", inc_summary));
+                }
+            });
+    }
+}
+
+fn draw_closest_section(
+    ui: &mut egui::Ui,
+    tp: &ThemePalette,
+    heading: &str,
+    items: &[ClosestUnlock],
+    inner_w: f32,
+) {
+    Frame::none()
+        .fill(tp.bg_card)
+        .stroke(Stroke::new(1.0_f32, tp.border_inner))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(0.0, 0.0))
+        .show(ui, |ui| {
+            ui.set_width(inner_w);
+            ui.spacing_mut().item_spacing.y = 0.0;
+
+            Frame::none()
+                .fill(tp.bg_input)
+                .inner_margin(Margin::symmetric(8.0, 5.0))
+                .show(ui, |ui| {
+                    ui.set_width((inner_w - 16.0).max(160.0));
+                    ui.label(rt_bold(
+                        format!("{} ({})", heading, items.len()),
+                        10.0,
+                        tp.text_main,
+                    ));
+                });
+
+            wiki_divider(ui, tp);
+
+            Frame::none()
+                .inner_margin(Margin::symmetric(7.0, 5.0))
+                .show(ui, |ui| {
+                    let row_w = (inner_w - 14.0).max(160.0);
+                    ui.set_width(row_w);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (idx, item) in items.iter().enumerate() {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.5;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                paint_rarity_diamond(ui, &item.rarity, tp, 10.0);
+                                let name_w = (row_w - 92.0).max(70.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(name_w, 0.0),
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(rt_bold(
+                                                &item.name,
+                                                9.6,
+                                                if item.feasible_in_build {
+                                                    tp.text_main
+                                                } else {
+                                                    tp.text_dim
+                                                },
+                                            ))
+                                            .truncate(),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if !item.missing_summary.is_empty() {
+                                        ui.label(rt_bold(
+                                            &item.missing_summary,
+                                            9.0,
+                                            if item.feasible_in_build {
+                                                tp.accent_warn
+                                            } else {
+                                                tp.accent_neg
+                                            },
+                                        ));
+                                    } else {
+                                        ui.label(rt_bold(
+                                            format!("+{} pts", item.missing_pts),
+                                            9.0,
+                                            tp.accent_warn,
+                                        ));
+                                    }
+                                });
+                            });
+                            if !item.missing_prereqs.is_empty() || !item.feasible_in_build {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.add_space(15.0);
+                                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 2.0);
+                                    if !item.missing_prereqs.is_empty() {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Cần: {}",
+                                                item.missing_prereqs.join(", ")
+                                            ))
+                                            .size(8.8)
+                                            .color(tp.accent_warn),
+                                        );
+                                    }
+                                    if !item.feasible_in_build {
+                                        ui.label(
+                                            RichText::new("Vượt cap build")
+                                                .size(8.6)
+                                                .color(tp.accent_neg),
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                        if idx + 1 < items.len() {
+                            wiki_divider(ui, tp);
+                        }
+                    }
+                });
+        });
+}
+
+// ---------------------------------------------------------------------------
+// Tab 3: Talents
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
 fn draw_talents_tab(
     app: &mut BalancerApp,
     ui: &mut egui::Ui,
     tp: &ThemePalette,
     plan: &ProgressPlan,
+    target_mantras: &[String],
     inner_w: f32,
     prog_dirty: &mut bool,
     shrine_dirty: &mut bool,
 ) {
-    // Top sort toggles: Riskiest | Unlock
+    let mantra_total = target_mantras.len();
+    let mantra_done = target_mantras
+        .iter()
+        .filter(|m| {
+            app.progress_state
+                .obtained_mantras
+                .contains(&normalize_talent_key(m))
+        })
+        .count();
+
+    // Top sort toggles: Riskiest | Unlock + Mantra X/Y badge
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Sắp xếp:")
-                .size(9.8)
-                .color(tp.text_muted),
-        );
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new("Sắp xếp:").size(9.8).color(tp.text_muted));
+        if mantra_total > 0 {
+            small_pill(
+                ui,
+                &format!("Mantra {}/{}", mantra_done, mantra_total),
+                mantra_tint_bg(tp),
+                mantra_purple(tp),
+                mantra_purple(tp).linear_multiply(0.45),
+            );
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for (mode, label) in [
@@ -1657,6 +2154,7 @@ fn draw_talents_tab(
             plan.before_shrine_knowledge,
             inner_w,
             false,
+            prog_dirty,
             shrine_dirty,
         );
     }
@@ -1673,6 +2171,7 @@ fn draw_talents_tab(
             plan.after_shrine_knowledge,
             inner_w,
             false,
+            prog_dirty,
             shrine_dirty,
         );
     }
@@ -1689,6 +2188,7 @@ fn draw_talents_tab(
             0,
             inner_w,
             true,
+            prog_dirty,
             shrine_dirty,
         );
     }
@@ -1800,6 +2300,7 @@ fn draw_talent_section(
     knowledge_total: i32,
     inner_w: f32,
     is_have: bool,
+    prog_dirty: &mut bool,
     shrine_dirty: &mut bool,
 ) {
     Frame::none()
@@ -1843,7 +2344,7 @@ fn draw_talent_section(
                     ui.set_width(row_w);
                     ui.spacing_mut().item_spacing.y = 5.0;
                     for (idx, row) in rows.iter().enumerate() {
-                        draw_talent_row(app, ui, tp, row, row_w, is_have, shrine_dirty);
+                        draw_talent_row(app, ui, tp, row, row_w, is_have, prog_dirty, shrine_dirty);
                         if idx + 1 < rows.len() {
                             wiki_divider(ui, tp);
                         }
@@ -1852,6 +2353,7 @@ fn draw_talent_section(
         });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_talent_row(
     app: &mut BalancerApp,
     ui: &mut egui::Ui,
@@ -1859,9 +2361,20 @@ fn draw_talent_row(
     row: &ProgressTalentRow,
     row_w: f32,
     is_have: bool,
+    prog_dirty: &mut bool,
     shrine_dirty: &mut bool,
 ) {
-    let mut checked = row.taken;
+    let mantra_obtained = row.is_mantra
+        && app
+            .progress_state
+            .obtained_mantras
+            .contains(&row.norm_key);
+    let mut checked = if row.is_mantra {
+        mantra_obtained
+    } else {
+        row.taken
+    };
+    let strike_done = is_have || mantra_obtained;
     let resp = ui.vertical(|ui| {
         ui.set_max_width(row_w);
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -1870,14 +2383,30 @@ fn draw_talent_row(
             ui.spacing_mut().item_spacing.x = 5.0;
             let cb_resp = ui.checkbox(&mut checked, "");
             if cb_resp.changed() {
-                if row.from_scan && !row.from_manual && !checked {
+                if row.is_mantra {
+                    if !row.norm_key.is_empty() {
+                        if checked {
+                            if app
+                                .progress_state
+                                .obtained_mantras
+                                .insert(row.norm_key.clone())
+                            {
+                                *prog_dirty = true;
+                            }
+                        } else if app.progress_state.obtained_mantras.remove(&row.norm_key) {
+                            *prog_dirty = true;
+                        }
+                    }
+                } else if row.from_scan && !row.from_manual && !checked {
                     // OCR-scanned entry: cannot uncheck scan from manual set directly.
                 } else {
                     toggle_manual_talent(app, &row.norm_key, checked, shrine_dirty);
                 }
             }
-            if row.from_scan && !row.from_manual {
+            if !row.is_mantra && row.from_scan && !row.from_manual {
                 cb_resp.on_hover_text("Đã khớp từ danh sách quét OCR (xóa trong tab Talents chính nếu cần)");
+            } else if row.is_mantra {
+                cb_resp.on_hover_text("Đánh dấu Mantra đã lấy (lưu riêng trong progress_state.json)");
             }
 
             if row.is_mantra {
@@ -1895,9 +2424,9 @@ fn draw_talent_row(
                     let mut name_rt = rt_bold(
                         &row.name,
                         9.9,
-                        if is_have { tp.text_muted } else { tp.text_main },
+                        if strike_done { tp.text_muted } else { tp.text_main },
                     );
-                    if is_have {
+                    if strike_done {
                         name_rt = name_rt.strikethrough();
                     }
                     ui.add(egui::Label::new(name_rt).truncate());
@@ -2014,7 +2543,7 @@ fn draw_talent_row(
 }
 
 // ---------------------------------------------------------------------------
-// Tab 3: Live
+// Tab 4: Live (Native Screen Scan & TAKE Overlay + Offline Image OCR)
 // ---------------------------------------------------------------------------
 
 fn draw_live_tab(
@@ -2028,8 +2557,234 @@ fn draw_live_tab(
 ) {
     let has_imgs = !app.shrine_ui.pending_images.is_empty();
     let busy_ocr = app.shrine_ui.ocr_loading || app.shrine_ui.img_loading;
+    let has_monitors = !app.available_monitors.is_empty();
 
-    // Top Action Strip
+    // Native Screen Scan & TAKE Overlay card
+    Frame::none()
+        .fill(tp.bg_card)
+        .stroke(Stroke::new(1.0_f32, tp.border_outer))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::same(8.0))
+        .show(ui, |ui| {
+            let cw = (inner_w - 16.0).max(160.0);
+            ui.set_width(cw);
+            ui.spacing_mut().item_spacing.y = 6.0;
+
+            ui.label(rt_bold("Screen Scan & TAKE Overlay", 10.4, tp.text_main));
+
+            // Monitor selector + Refresh button
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let selected_idx = if has_monitors {
+                    app.progress_state
+                        .selected_monitor
+                        .min(app.available_monitors.len() - 1)
+                } else {
+                    0
+                };
+                let selected_label = if let Some(m) = app.available_monitors.get(selected_idx) {
+                    format!(
+                        "#{} · {} ({}x{}){}",
+                        m.index + 1,
+                        m.name,
+                        m.width,
+                        m.height,
+                        if m.is_primary { " [chính]" } else { "" }
+                    )
+                } else {
+                    "Không tìm thấy màn hình".to_string()
+                };
+                let combo_w = (cw - 66.0).max(100.0);
+                egui::ComboBox::from_id_salt("progress_monitor_combo")
+                    .width(combo_w)
+                    .selected_text(RichText::new(selected_label).size(9.4).color(tp.text_main))
+                    .show_ui(ui, |ui| {
+                        for (i, m) in app.available_monitors.iter().enumerate() {
+                            let lbl = format!(
+                                "#{} · {} ({}x{}){}",
+                                m.index + 1,
+                                m.name,
+                                m.width,
+                                m.height,
+                                if m.is_primary { " [chính]" } else { "" }
+                            );
+                            if ui
+                                .selectable_label(app.progress_state.selected_monitor == i, lbl)
+                                .clicked()
+                                && app.progress_state.selected_monitor != i
+                            {
+                                app.progress_state.selected_monitor = i;
+                                *prog_dirty = true;
+                            }
+                        }
+                    });
+                if ui
+                    .add(flat_btn(
+                        RichText::new("Làm mới").size(9.3).color(tp.text_main),
+                        tp.bg_input,
+                        tp.border_inner,
+                        tp.rounding,
+                    ))
+                    .on_hover_text("Cập nhật lại danh sách màn hình")
+                    .clicked()
+                {
+                    let before = app.progress_state.selected_monitor;
+                    app.refresh_monitors();
+                    if app.progress_state.selected_monitor != before {
+                        *prog_dirty = true;
+                    }
+                }
+            });
+
+            // Prominent dark emerald Scan button
+            if ui
+                .add_enabled(
+                    !app.screen_scan_loading && has_monitors,
+                    egui::Button::new(rt_bold(
+                        if app.screen_scan_loading {
+                            "Đang quét màn hình..."
+                        } else {
+                            "Quét màn hình (Scan)"
+                        },
+                        10.2,
+                        DARK_SHEET_TEXT,
+                    ))
+                    .fill(DARK_SHEET_BG)
+                    .stroke(Stroke::new(1.0_f32, tp.border_outer))
+                    .rounding(Rounding::same(tp.rounding))
+                    .min_size(Vec2::new(cw, 27.0)),
+                )
+                .on_hover_text("Chụp màn hình đã chọn và chạy WinRT OCR native để vẽ khung TAKE")
+                .clicked()
+            {
+                app.start_screen_scan();
+            }
+
+            if app.screen_scan_loading {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    paint_spinner(ui, 13.0, tp.accent_pos);
+                    ui.label(
+                        RichText::new("Đang chụp màn hình & chạy WinRT OCR native...")
+                            .size(9.4)
+                            .color(tp.text_main),
+                    );
+                });
+            }
+
+            if let Some(err) = app.screen_scan_error.clone() {
+                if draw_dismissible_error(ui, tp, &err, cw) {
+                    app.screen_scan_error = None;
+                }
+            }
+
+            // Overlay checkbox
+            if ui
+                .checkbox(
+                    &mut app.progress_state.overlay_enabled,
+                    rt_bold("Hiện khung TAKE đè lên game", 9.8, tp.text_main),
+                )
+                .changed()
+            {
+                *prog_dirty = true;
+                if !app.progress_state.overlay_enabled {
+                    app.overlay.hide();
+                } else if !app.last_scan_matches.is_empty() {
+                    if let Some(mon) = app
+                        .available_monitors
+                        .get(app.progress_state.selected_monitor)
+                        .or_else(|| app.available_monitors.first())
+                    {
+                        app.overlay
+                            .show_markers(mon.clone(), app.last_scan_matches.clone());
+                    }
+                }
+            }
+
+            // Compact overlay controls
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                if ui
+                    .add(flat_btn(
+                        rt_bold("Ẩn/hiện (Ctrl+E)", 9.4, tp.text_main),
+                        tp.bg_input,
+                        tp.border_inner,
+                        tp.rounding,
+                    ))
+                    .on_hover_text("Bật/tắt hiển thị các khung TAKE hiện tại")
+                    .clicked()
+                {
+                    app.overlay.toggle_visible();
+                }
+                if ui
+                    .add(flat_btn(
+                        RichText::new("Xóa khung").size(9.4).color(tp.accent_neg),
+                        tp.bg_input,
+                        tp.border_inner,
+                        tp.rounding,
+                    ))
+                    .on_hover_text("Xóa toàn bộ khung TAKE đang vẽ trên màn hình")
+                    .clicked()
+                {
+                    app.overlay.clear();
+                    app.last_scan_matches.clear();
+                }
+            });
+
+            // Status line: matched marker count + visible state + optional hotkey error
+            let ov_vis = app.overlay.is_visible();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 2.0);
+                let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                ui.painter().circle_filled(
+                    dot_r.center(),
+                    3.2,
+                    if ov_vis { tp.accent_pos } else { tp.text_dim },
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Khớp: {} khung · Overlay: {}",
+                        app.last_scan_matches.len(),
+                        if ov_vis { "Đang hiện" } else { "Đang ẩn" }
+                    ))
+                    .size(9.2)
+                    .color(tp.text_muted),
+                );
+            });
+
+            if let Some(hk_err) = app.overlay.hotkey_status() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("Phím tắt Ctrl+E lỗi: {}", hk_err))
+                            .size(9.0)
+                            .color(tp.accent_neg),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+
+    // Honest Roblox display mode note
+    Frame::none()
+        .fill(banner_amber_bg(tp))
+        .stroke(Stroke::new(1.0_f32, tp.accent_warn.linear_multiply(0.45)))
+        .rounding(Rounding::same(tp.rounding))
+        .inner_margin(Margin::symmetric(8.0, 5.0))
+        .show(ui, |ui| {
+            ui.set_width((inner_w - 16.0).max(160.0));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Để overlay hiện trên game, hãy để Roblox ở chế độ Windowed hoặc Borderless Fullscreen. Vẫn hỗ trợ Ctrl+V / kéo thả ảnh như cũ.",
+                    )
+                    .size(9.3)
+                    .color(tp.accent_warn),
+                )
+                .wrap(),
+            );
+        });
+
+    // Secondary Action Strip (Ctrl+V clipboard / image OCR / Pop out)
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
 
@@ -2037,7 +2792,7 @@ fn draw_live_tab(
             .add_enabled(
                 !app.shrine_ui.img_loading,
                 flat_btn(
-                    rt_bold("Dán ảnh (Ctrl+V)", 9.8, DARK_SHEET_TEXT),
+                    rt_bold("Dán ảnh (Ctrl+V)", 9.6, DARK_SHEET_TEXT),
                     DARK_SHEET_BG,
                     tp.border_outer,
                     tp.rounding,
@@ -2055,7 +2810,7 @@ fn draw_live_tab(
                 flat_btn(
                     rt_bold(
                         "Đọc Stats (OCR)",
-                        9.8,
+                        9.6,
                         if has_imgs { tp.accent_pos } else { tp.text_dim },
                     ),
                     if has_imgs { tp.bg_pos } else { tp.bg_input },
@@ -2067,7 +2822,7 @@ fn draw_live_tab(
                     tp.rounding,
                 ),
             )
-            .on_hover_text("Chạy Windows OCR offline trên ảnh đang chờ để đọc chỉ số vào tab Me")
+            .on_hover_text("Chạy WinRT OCR native trên ảnh đang chờ để đọc chỉ số vào tab Me")
             .on_disabled_hover_text("Hãy dán ảnh bảng chỉ số (Ctrl+V) trước khi đọc Stats")
             .clicked()
         {
@@ -2080,7 +2835,7 @@ fn draw_live_tab(
                 flat_btn(
                     rt_bold(
                         "Quét hand (OCR)",
-                        9.8,
+                        9.6,
                         if has_imgs { tp.text_main } else { tp.text_dim },
                     ),
                     tp.bg_input,
@@ -2088,7 +2843,7 @@ fn draw_live_tab(
                     tp.rounding,
                 ),
             )
-            .on_hover_text("Quét tên các thẻ Talent trong ảnh bằng Windows OCR offline")
+            .on_hover_text("Quét tên các thẻ Talent trong ảnh bằng WinRT OCR native")
             .on_disabled_hover_text("Hãy dán ảnh thẻ Talent (Ctrl+V) trước khi quét hand")
             .clicked()
         {
@@ -2108,7 +2863,7 @@ fn draw_live_tab(
             .add(flat_btn(
                 rt_bold(
                     if pinned { "Pop out: ON" } else { "Pop out" },
-                    9.8,
+                    9.6,
                     if pinned { DARK_SHEET_TEXT } else { tp.text_main },
                 ),
                 if pinned { tp.accent_pos } else { tp.bg_input },
@@ -2123,35 +2878,15 @@ fn draw_live_tab(
         }
     });
 
-    // Honest offline note
-    Frame::none()
-        .fill(banner_amber_bg(tp))
-        .stroke(Stroke::new(1.0_f32, tp.accent_warn.linear_multiply(0.45)))
-        .rounding(Rounding::same(tp.rounding))
-        .inner_margin(Margin::symmetric(8.0, 5.0))
-        .show(ui, |ui| {
-            ui.set_width((inner_w - 16.0).max(160.0));
-            ui.add(
-                egui::Label::new(
-                    RichText::new(
-                        "Không tự stream màn hình Roblox liên tục — chụp Win+Shift+S rồi bấm Ctrl+V.",
-                    )
-                    .size(9.4)
-                    .color(tp.accent_warn),
-                )
-                .wrap(),
-            );
-        });
-
     // Loading spinner
     if app.shrine_ui.img_loading
         || app.shrine_ui.ocr_loading
         || app.progress_read_stats_loading
     {
         let label = if app.progress_read_stats_loading {
-            "Đang đọc Stats bằng Windows OCR offline..."
+            "Đang đọc Stats bằng WinRT OCR..."
         } else if app.shrine_ui.ocr_loading {
-            "Đang quét hand thẻ bằng Windows OCR offline..."
+            "Đang quét hand thẻ bằng WinRT OCR..."
         } else {
             "Đang tải ảnh từ clipboard..."
         };
@@ -2605,6 +3340,46 @@ fn draw_me_tab(
                 .changed()
             {
                 *prog_dirty = true;
+            }
+            if app.state.has_pre_shrine && !app.progress_state.shrine_done {
+                if ui
+                    .add_sized(
+                        [cw, 24.0],
+                        egui::Button::new(rt_bold(
+                            "Áp dụng Shrine of Order",
+                            9.8,
+                            DARK_SHEET_TEXT,
+                        ))
+                        .fill(DARK_SHEET_BG)
+                        .stroke(Stroke::new(1.0_f32, tp.accent_warn))
+                        .rounding(Rounding::same(tp.rounding)),
+                    )
+                    .on_hover_text(
+                        "Phân phối lại chỉ số theo đúng công thức Deepwoken (base/weapon tối đa -25, attunement không giới hạn -25) và đánh dấu Shrine done",
+                    )
+                    .clicked()
+                {
+                    let src = if app.progress_state.my_stats.values().any(|&v| v > 0) {
+                        &app.progress_state.my_stats
+                    } else {
+                        &app.state.pre_shrine_stats
+                    };
+                    if src.values().any(|&v| v > 0) {
+                        let redistributed = shrine_of_order_redistribute(src);
+                        let cnt = redistributed.len();
+                        app.progress_state.my_stats = redistributed;
+                        app.progress_state.shrine_done = true;
+                        *prog_dirty = true;
+                        *pending_toast = Some(format!(
+                            "Đã áp dụng Shrine of Order ({} chỉ số)!",
+                            cnt
+                        ));
+                    } else {
+                        *pending_toast = Some(
+                            "Chưa có chỉ số Pre-Shrine để chia lại!".to_string(),
+                        );
+                    }
+                }
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;

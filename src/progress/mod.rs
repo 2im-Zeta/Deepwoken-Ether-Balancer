@@ -32,9 +32,32 @@ pub const CANONICAL_STATS: &[(&str, &str)] = &[
 pub enum ProgressTab {
     #[default]
     Plan,
+    Next,
     Talents,
     Live,
     Me,
+}
+
+impl ProgressTab {
+    #[allow(dead_code)]
+    pub const ALL: &'static [Self] = &[
+        Self::Plan,
+        Self::Next,
+        Self::Talents,
+        Self::Live,
+        Self::Me,
+    ];
+
+    #[allow(dead_code)]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plan => "Plan",
+            Self::Next => "Next",
+            Self::Talents => "Talents",
+            Self::Live => "Live",
+            Self::Me => "Me",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -51,6 +74,9 @@ pub struct ProgressState {
     pub shrine_done: bool,
     pub extra_aces: i32,
     pub completed_powers: BTreeSet<i32>,
+    pub obtained_mantras: BTreeSet<String>,
+    pub selected_monitor: usize,
+    pub overlay_enabled: bool,
     pub active_tab: ProgressTab,
     pub talents_sort: ProgressTalentSort,
     pub expanded_powers: BTreeSet<i32>,
@@ -68,6 +94,9 @@ impl Default for ProgressState {
             shrine_done: false,
             extra_aces: 0,
             completed_powers: BTreeSet::new(),
+            obtained_mantras: BTreeSet::new(),
+            selected_monitor: 0,
+            overlay_enabled: true,
             active_tab: ProgressTab::Plan,
             talents_sort: ProgressTalentSort::Riskiest,
             expanded_powers: BTreeSet::new(),
@@ -280,6 +309,11 @@ mod tests {
         assert_eq!(st.extra_aces, 0);
         assert!(!st.shrine_done);
         assert!(!st.popout_on_top);
+        assert!(st.obtained_mantras.is_empty());
+        assert_eq!(st.selected_monitor, 0);
+        assert!(st.overlay_enabled);
+        assert_eq!(ProgressTab::ALL[1], ProgressTab::Next);
+        assert_eq!(ProgressTab::Next.label(), "Next");
     }
 
     #[test]
