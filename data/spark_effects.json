@@ -11,7 +11,7 @@
                                  "intensity":  0,
                                  "ether":  10,
                                  "neuroEther":  8,
-                                 "noteVi":  "Tăng kích thước chiêu/hitbox; projectile giảm tầm bay. Tương tác đặc biệt với Ice Lasers \u0026 Shadow Seekers."
+                                 "noteVi":  "TÄƒng kÃ­ch thÆ°á»›c chiÃªu/hitbox; projectile giáº£m táº§m bay. TÆ°Æ¡ng tÃ¡c Ä‘áº·c biá»‡t vá»›i Ice Lasers \u0026 Shadow Seekers."
                              },
                              {
                                  "name":  "Stratus Stone",
@@ -24,7 +24,7 @@
                                  "intensity":  0,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng kích thước chiêu/hitbox (+3 Size); projectile giảm tầm bay. Tương tác đặc biệt với Ice Lasers."
+                                 "noteVi":  "TÄƒng kÃ­ch thÆ°á»›c chiÃªu/hitbox (+3 Size); projectile giáº£m táº§m bay. TÆ°Æ¡ng tÃ¡c Ä‘áº·c biá»‡t vá»›i Ice Lasers."
                              },
                              {
                                  "name":  "Crystal Lens",
@@ -37,7 +37,7 @@
                                  "intensity":  0,
                                  "ether":  10,
                                  "neuroEther":  8,
-                                 "noteVi":  "Tăng tầm projectile và tầm khóa mục tiêu; chiêu không phải projectile sẽ giảm kích thước hitbox."
+                                 "noteVi":  "TÄƒng táº§m projectile vÃ  táº§m khÃ³a má»¥c tiÃªu; chiÃªu khÃ´ng pháº£i projectile sáº½ giáº£m kÃ­ch thÆ°á»›c hitbox."
                              },
                              {
                                  "name":  "Perfect Lens",
@@ -50,7 +50,7 @@
                                  "intensity":  0,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng mạnh tầm projectile/auto-aim (+3 Range). Wiki không ghi nhận trừ Size."
+                                 "noteVi":  "TÄƒng máº¡nh táº§m projectile/auto-aim (+3 Range). Wiki khÃ´ng ghi nháº­n trá»« Size."
                              },
                              {
                                  "name":  "Aeon Logstone",
@@ -63,7 +63,7 @@
                                  "intensity":  0,
                                  "ether":  10,
                                  "neuroEther":  8,
-                                 "noteVi":  "Tăng thời lượng hiệu ứng nguyên tố/bị động; cộng +1 key cho Ritual Cast (không áp dụng Adrenaline Surge)."
+                                 "noteVi":  "TÄƒng thá»i lÆ°á»£ng hiá»‡u á»©ng nguyÃªn tá»‘/bá»‹ Ä‘á»™ng; cá»™ng +1 key cho Ritual Cast (khÃ´ng Ã¡p dá»¥ng Adrenaline Surge)."
                              },
                              {
                                  "name":  "Eternal Logstone",
@@ -76,7 +76,7 @@
                                  "intensity":  0,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng mạnh thời lượng hiệu ứng (+3 Duration); cộng +2 key cho Ritual Cast."
+                                 "noteVi":  "TÄƒng máº¡nh thá»i lÆ°á»£ng hiá»‡u á»©ng (+3 Duration); cá»™ng +2 key cho Ritual Cast."
                              },
                              {
                                  "name":  "Drift Shard",
@@ -89,7 +89,7 @@
                                  "intensity":  0,
                                  "ether":  10,
                                  "neuroEther":  8,
-                                 "noteVi":  "Tăng tốc độ bay projectile (giúp bay xa hơn) và tăng tốc các chiêu lặp (vd. Lightning Assault)."
+                                 "noteVi":  "TÄƒng tá»‘c Ä‘á»™ bay projectile (giÃºp bay xa hÆ¡n) vÃ  tÄƒng tá»‘c cÃ¡c chiÃªu láº·p (vd. Lightning Assault)."
                              },
                              {
                                  "name":  "Rush Shard",
@@ -102,7 +102,7 @@
                                  "intensity":  0,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng mạnh tốc độ projectile (+3 Speed). Wiki không ghi nhận trừ Duration."
+                                 "noteVi":  "TÄƒng máº¡nh tá»‘c Ä‘á»™ projectile (+3 Speed). Wiki khÃ´ng ghi nháº­n trá»« Duration."
                              },
                              {
                                  "name":  "Glass Stone",
@@ -115,7 +115,7 @@
                                  "intensity":  0,
                                  "ether":  10,
                                  "neuroEther":  8,
-                                 "noteVi":  "Tăng vùng ảnh hưởng (+2 AoE). Có hiệu ứng đặc biệt trên Glacial Arc (tạo gai băng quanh điểm nổ)."
+                                 "noteVi":  "TÄƒng vÃ¹ng áº£nh hÆ°á»Ÿng (+2 AoE). CÃ³ hiá»‡u á»©ng Ä‘áº·c biá»‡t trÃªn Glacial Arc (táº¡o gai bÄƒng quanh Ä‘iá»ƒm ná»•)."
                              },
                              {
                                  "name":  "Magnifying Stone",
@@ -128,7 +128,7 @@
                                  "intensity":  0,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng mạnh vùng ảnh hưởng (+3 AoE); hiệu quả cao với các chiêu như Ice Beam."
+                                 "noteVi":  "TÄƒng máº¡nh vÃ¹ng áº£nh hÆ°á»Ÿng (+3 AoE); hiá»‡u quáº£ cao vá»›i cÃ¡c chiÃªu nhÆ° Ice Beam."
                              },
                              {
                                  "name":  "Vibrant Gem",
@@ -141,7 +141,7 @@
                                  "intensity":  2,
                                  "ether":  20,
                                  "neuroEther":  16,
-                                 "noteVi":  "Tăng khả năng tương tác/phá địa hình của nguyên tố (+2 Intensity, vd. cháy cỏ rộng hơn / tan băng lớn hơn)."
+                                 "noteVi":  "TÄƒng kháº£ nÄƒng tÆ°Æ¡ng tÃ¡c/phÃ¡ Ä‘á»‹a hÃ¬nh cá»§a nguyÃªn tá»‘ (+2 Intensity, vd. chÃ¡y cá» rá»™ng hÆ¡n / tan bÄƒng lá»›n hÆ¡n)."
                              }
                          ],
     "sparkCompatible":  {
@@ -234,7 +234,7 @@
                     {
                         "mantraName":  "Fire Gun",
                         "spark":  "Blast",
-                        "effectVi":  "Đạn Fire Gun thỉnh thoảng phát nổ khi trúng mục tiêu.",
+                        "effectVi":  "Äáº¡n Fire Gun thá»‰nh thoáº£ng phÃ¡t ná»• khi trÃºng má»¥c tiÃªu.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/ed/FireGun.gif/revision/latest?cb=20240515150052\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/99/Fire_Gun_Blast_Spark.gif/revision/latest?cb=20240626120818\u0026format=original"
@@ -242,7 +242,7 @@
                     {
                         "mantraName":  "Frost Grab",
                         "spark":  "Blast",
-                        "effectVi":  "Để lại vệt băng trên đường kéo và biến xích băng thành các trụ băng.",
+                        "effectVi":  "Äá»ƒ láº¡i vá»‡t bÄƒng trÃªn Ä‘Æ°á»ng kÃ©o vÃ  biáº¿n xÃ­ch bÄƒng thÃ nh cÃ¡c trá»¥ bÄƒng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/df/Frost-Grabv2.gif/revision/latest?cb=20240425230328\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/af/Frost_Grab_Blast_Spark.gif/revision/latest?cb=20240711232833\u0026format=original"
@@ -250,7 +250,7 @@
                     {
                         "mantraName":  "Frozen Servants",
                         "spark":  "Blast",
-                        "effectVi":  "Thay vòng tròn lính băng bằng 1 Frozen Servant khổng lồ bắn luồng băng hình nón.",
+                        "effectVi":  "Thay vÃ²ng trÃ²n lÃ­nh bÄƒng báº±ng 1 Frozen Servant khá»•ng lá»“ báº¯n luá»“ng bÄƒng hÃ¬nh nÃ³n.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c3/Frozen_Soldiers_gif.gif/revision/latest?cb=20250430001339\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/49/Frozen_Servants_Blast_Spark.gif/revision/latest?cb=20240715163330\u0026format=original"
@@ -258,7 +258,7 @@
                     {
                         "mantraName":  "Ice Forge",
                         "spark":  "Blast",
-                        "effectVi":  "Các viên đạn băng của Ice Forge phát nổ khi va chạm.",
+                        "effectVi":  "CÃ¡c viÃªn Ä‘áº¡n bÄƒng cá»§a Ice Forge phÃ¡t ná»• khi va cháº¡m.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/ad/Ice_Forge_.gif/revision/latest?cb=20240515143841\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/28/Ice_Forge_Blast_Spark.gif/revision/latest?cb=20240711233520\u0026format=original"
@@ -266,7 +266,7 @@
                     {
                         "mantraName":  "Electro Carve",
                         "spark":  "Blast",
-                        "effectVi":  "Phát ra vụ nổ AoE sét xung quanh người dùng.",
+                        "effectVi":  "PhÃ¡t ra vá»¥ ná»• AoE sÃ©t xung quanh ngÆ°á»i dÃ¹ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f2/Electro_carve.gif/revision/latest?cb=20261108194616\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/4c/Electro_Carve_Blast_Spark.gif/revision/latest?cb=20240626130920\u0026format=original"
@@ -274,7 +274,7 @@
                     {
                         "mantraName":  "Lightning Clones",
                         "spark":  "Blast",
-                        "effectVi":  "Clone sét phát nổ khi chết (kết hợp được với Multiplying Spark).",
+                        "effectVi":  "Clone sÃ©t phÃ¡t ná»• khi cháº¿t (káº¿t há»£p Ä‘Æ°á»£c vá»›i Multiplying Spark).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/23/Lightning_clone.gif/revision/latest?cb=20240515152418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a6/Lightning_Clones_Blast_Spark.gif/revision/latest?cb=20240626133111\u0026format=original"
@@ -282,7 +282,7 @@
                     {
                         "mantraName":  "Lightning Stream",
                         "spark":  "Blast",
-                        "effectVi":  "Giật sét đối thủ tại chỗ thay vì kéo về (giống Songseeker Thundercaller).",
+                        "effectVi":  "Giáº­t sÃ©t Ä‘á»‘i thá»§ táº¡i chá»— thay vÃ¬ kÃ©o vá» (giá»‘ng Songseeker Thundercaller).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/0a/Lightning_stream.gif/revision/latest?cb=20261108194657\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/7c/Lightning_Stream_Blast_Spark.gif/revision/latest?cb=20240626133919\u0026format=original"
@@ -290,7 +290,7 @@
                     {
                         "mantraName":  "Wind Gun",
                         "spark":  "Blast",
-                        "effectVi":  "Biến Wind Gun thành shotgun bắn chùm đạn gió tầm ngắn (không đè Multiplying).",
+                        "effectVi":  "Biáº¿n Wind Gun thÃ nh shotgun báº¯n chÃ¹m Ä‘áº¡n giÃ³ táº§m ngáº¯n (khÃ´ng Ä‘Ã¨ Multiplying).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a7/Windgun.gif/revision/latest?cb=20240617081544\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c3/Wind_Gun_Blast_Spark.gif/revision/latest?cb=20240626124707\u0026format=original"
@@ -298,7 +298,7 @@
                     {
                         "mantraName":  "Shadow Gun",
                         "spark":  "Blast",
-                        "effectVi":  "Bắn trúng nhiều hit (multi-hit) nhưng TĂNG GẤP 3 ETHER COST!",
+                        "effectVi":  "Báº¯n trÃºng nhiá»u hit (multi-hit) nhÆ°ng TÄ‚NG Gáº¤P 3 ETHER COST!",
                         "etherMult":  3,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/e2/Shadow_Gun.gif/revision/latest?cb=20240715184803\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/37/Shadow_Gun_Blast_Spark.gif/revision/latest?cb=20240715182630\u0026format=original"
@@ -306,7 +306,7 @@
                     {
                         "mantraName":  "Rising Shadow",
                         "spark":  "Blast",
-                        "effectVi":  "Gắn hiệu ứng tăng mạnh Ether cost của địch và hoàn lại một phần Ether nếu địch dùng Mantra.",
+                        "effectVi":  "Gáº¯n hiá»‡u á»©ng tÄƒng máº¡nh Ether cost cá»§a Ä‘á»‹ch vÃ  hoÃ n láº¡i má»™t pháº§n Ether náº¿u Ä‘á»‹ch dÃ¹ng Mantra.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f1/Rising_Shadow.gif/revision/latest?cb=20240626145408\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/1c/Rising_Shadow_Blast_Spark.gif/revision/latest?cb=20240701175030\u0026format=original"
@@ -314,7 +314,7 @@
                     {
                         "mantraName":  "Shade Devour",
                         "spark":  "Blast",
-                        "effectVi":  "Tạo sóng xung kích lớn hơn (kết hợp được với Multiplying thành 3 sóng lớn).",
+                        "effectVi":  "Táº¡o sÃ³ng xung kÃ­ch lá»›n hÆ¡n (káº¿t há»£p Ä‘Æ°á»£c vá»›i Multiplying thÃ nh 3 sÃ³ng lá»›n).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/9d/Shade_Devour.gif/revision/latest?cb=20240626145609\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/16/Shadow_devour_blast_spark_.gif/revision/latest?cb=20240628234228\u0026format=original"
@@ -322,7 +322,7 @@
                     {
                         "mantraName":  "Shadow Assault",
                         "spark":  "Blast",
-                        "effectVi":  "Tung thêm loạt đòn liên hoàn sau hit đầu (CHỈ kích hoạt khi dưới 40% HP).",
+                        "effectVi":  "Tung thÃªm loáº¡t Ä‘Ã²n liÃªn hoÃ n sau hit Ä‘áº§u (CHá»ˆ kÃ­ch hoáº¡t khi dÆ°á»›i 40% HP).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/81/Shadow_Assault.gif/revision/latest?cb=20240527163534\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/36/ShadowAssaultBlastSpark.gif/revision/latest?cb=20240628222702\u0026format=original"
@@ -330,7 +330,7 @@
                     {
                         "mantraName":  "Needle Barrage",
                         "spark":  "Blast",
-                        "effectVi":  "Bắn nhiều kim hơn, bỏ bước nhảy đầu và giữ nguyên đà di chuyển.",
+                        "effectVi":  "Báº¯n nhiá»u kim hÆ¡n, bá» bÆ°á»›c nháº£y Ä‘áº§u vÃ  giá»¯ nguyÃªn Ä‘Ã  di chuyá»ƒn.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/5/53/Needles.gif/revision/latest?cb=20240514201854\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/ab/Needle_Barrage_Blast_Spark.gif/revision/latest?cb=20250427185606\u0026format=original"
@@ -338,7 +338,7 @@
                     {
                         "mantraName":  "Firing Line",
                         "spark":  "Blast",
-                        "effectVi":  "Thay 5 khẩu súng trường bằng 2 đại bác bắn đạn pháo về phía con trỏ.",
+                        "effectVi":  "Thay 5 kháº©u sÃºng trÆ°á»ng báº±ng 2 Ä‘áº¡i bÃ¡c báº¯n Ä‘áº¡n phÃ¡o vá» phÃ­a con trá».",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/25/Firing_line.gif/revision/latest?cb=20250427190445\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/ec/Firing_Line_Blast_Spark.gif/revision/latest?cb=20250427190811\u0026format=original"
@@ -346,7 +346,7 @@
                     {
                         "mantraName":  "Shoulder Bash",
                         "spark":  "Blast",
-                        "effectVi":  "Đẩy mục tiêu bay xa hơn sau khi trúng đòn.",
+                        "effectVi":  "Äáº©y má»¥c tiÃªu bay xa hÆ¡n sau khi trÃºng Ä‘Ã²n.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/30/Shoulder_Bash_Mantra_Demonstration.gif/revision/latest?cb=20240515160251\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/e8/Shoulder_Bash_Blast_Spark.gif/revision/latest?cb=20240715235648\u0026format=original"
@@ -354,7 +354,7 @@
                     {
                         "mantraName":  "Iceberg",
                         "spark":  "Blast",
-                        "effectVi":  "Biến thành tinh thể băng có i-frames ngắn; dùng trên không sẽ lao nhanh xuống đất gây sát thương/ragdoll và miễn sát thương rơi.",
+                        "effectVi":  "Biáº¿n thÃ nh tinh thá»ƒ bÄƒng cÃ³ i-frames ngáº¯n; dÃ¹ng trÃªn khÃ´ng sáº½ lao nhanh xuá»‘ng Ä‘áº¥t gÃ¢y sÃ¡t thÆ°Æ¡ng/ragdoll vÃ  miá»…n sÃ¡t thÆ°Æ¡ng rÆ¡i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/bb/Iceberg_lettuceee.gif/revision/latest?cb=20240515145510\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/91/Iceberg_Blast_Spark.gif/revision/latest?cb=20250727022901\u0026format=original"
@@ -362,7 +362,7 @@
                     {
                         "mantraName":  "Flame Sentinel",
                         "spark":  "Magnet",
-                        "effectVi":  "Ụ lửa Flame Sentinel tự bay theo người dùng.",
+                        "effectVi":  "á»¤ lá»­a Flame Sentinel tá»± bay theo ngÆ°á»i dÃ¹ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/63/Flame_Sentinel.gif/revision/latest?cb=20240617185330\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/44/Flame_Sentinel_Magnet_Spark.gif/revision/latest?cb=20240815140131\u0026format=original"
@@ -370,7 +370,7 @@
                     {
                         "mantraName":  "Ice Forge",
                         "spark":  "Magnet",
-                        "effectVi":  "Đạn băng tự bám mục tiêu; khi trúng sẽ dịch chuyển tới địch rồi ném thêm 3 đạn.",
+                        "effectVi":  "Äáº¡n bÄƒng tá»± bÃ¡m má»¥c tiÃªu; khi trÃºng sáº½ dá»‹ch chuyá»ƒn tá»›i Ä‘á»‹ch rá»“i nÃ©m thÃªm 3 Ä‘áº¡n.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/ad/Ice_Forge_.gif/revision/latest?cb=20240515143841\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/5/54/Ice_Forge_Magnet_Spark.gif/revision/latest?cb=20240626140259\u0026format=original"
@@ -378,7 +378,7 @@
                     {
                         "mantraName":  "Jolt Grab",
                         "spark":  "Magnet",
-                        "effectVi":  "Bỏ lao tới, đổi thành AoE quanh người (có điểm mù sau lưng), giảm wind-up và dịch chuyển tới địch.",
+                        "effectVi":  "Bá» lao tá»›i, Ä‘á»•i thÃ nh AoE quanh ngÆ°á»i (cÃ³ Ä‘iá»ƒm mÃ¹ sau lÆ°ng), giáº£m wind-up vÃ  dá»‹ch chuyá»ƒn tá»›i Ä‘á»‹ch.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/48/Jolt_grab.gif/revision/latest?cb=20261108193327\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/fe/Jolt_Grab_Magnet_Spark.gif/revision/latest?cb=20240626130212\u0026format=original"
@@ -386,7 +386,7 @@
                     {
                         "mantraName":  "Lightning Blade",
                         "spark":  "Magnet",
-                        "effectVi":  "Thêm nhát chém thứ 3 tầm ngắn kèm dịch chuyển sau 2 đòn đầu.",
+                        "effectVi":  "ThÃªm nhÃ¡t chÃ©m thá»© 3 táº§m ngáº¯n kÃ¨m dá»‹ch chuyá»ƒn sau 2 Ä‘Ã²n Ä‘áº§u.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/4b/Lightning_blade.gif/revision/latest?cb=20261025092851\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/06/Lightning_Blade_Magnet_Spark.gif/revision/latest?cb=20240626125630\u0026format=original"
@@ -394,7 +394,7 @@
                     {
                         "mantraName":  "Fleeting Sparks",
                         "spark":  "Magnet",
-                        "effectVi":  "Các tia sét bám mục tiêu gắt hơn và không bắn tia laser.",
+                        "effectVi":  "CÃ¡c tia sÃ©t bÃ¡m má»¥c tiÃªu gáº¯t hÆ¡n vÃ  khÃ´ng báº¯n tia laser.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/df/Fleeting_Sparks.gif/revision/latest?cb=20261108193418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/3f/Fleeting_Sparks_Magnet_Spark.gif/revision/latest?cb=20240705200617\u0026format=original"
@@ -402,7 +402,7 @@
                     {
                         "mantraName":  "Electro Carve",
                         "spark":  "Magnet",
-                        "effectVi":  "Ném ra như projectile; trúng đích sẽ báo 3 tín hiệu âm thanh rồi phóng sóng sét AoE.",
+                        "effectVi":  "NÃ©m ra nhÆ° projectile; trÃºng Ä‘Ã­ch sáº½ bÃ¡o 3 tÃ­n hiá»‡u Ã¢m thanh rá»“i phÃ³ng sÃ³ng sÃ©t AoE.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f2/Electro_carve.gif/revision/latest?cb=20261108194616\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/30/Electro_Carve_Magnet_Spark.gif/revision/latest?cb=20240626130310\u0026format=original"
@@ -410,7 +410,7 @@
                     {
                         "mantraName":  "Iron Tether",
                         "spark":  "Magnet",
-                        "effectVi":  "Xích sắt từ từ di chuyển qua lại.",
+                        "effectVi":  "XÃ­ch sáº¯t tá»« tá»« di chuyá»ƒn qua láº¡i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c9/IronTether.gif/revision/latest?cb=20240516194013\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/99/Iron_Tether_Magnet_Spark.gif/revision/latest?cb=20240626142535\u0026format=original"
@@ -418,7 +418,7 @@
                     {
                         "mantraName":  "Permafrost Prison",
                         "spark":  "Magnet",
-                        "effectVi":  "Vùng băng Permafrost Prison di chuyển theo nhân vật.",
+                        "effectVi":  "VÃ¹ng bÄƒng Permafrost Prison di chuyá»ƒn theo nhÃ¢n váº­t.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f1/PermaFrost.gif/revision/latest?cb=20240715234741\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/5/5c/Permafrost_Prison_Magnet_Spark.gif/revision/latest?cb=20240715234619\u0026format=original"
@@ -426,7 +426,7 @@
                     {
                         "mantraName":  "Tranquil Circle",
                         "spark":  "Magnet",
-                        "effectVi":  "Vòng Tranquil Circle di chuyển theo nhân vật (giảm nhẹ phạm vi).",
+                        "effectVi":  "VÃ²ng Tranquil Circle di chuyá»ƒn theo nhÃ¢n váº­t (giáº£m nháº¹ pháº¡m vi).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/83/Tranquil_Circle.gif/revision/latest?cb=20240706201249\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/13/Tranquil_Circle_Magnet_Spark.gif/revision/latest?cb=20240706201132\u0026format=original"
@@ -434,7 +434,7 @@
                     {
                         "mantraName":  "Blood Orb",
                         "spark":  "Multiplying",
-                        "effectVi":  "Bắn 3 quả cầu máu thay vì 1.",
+                        "effectVi":  "Báº¯n 3 quáº£ cáº§u mÃ¡u thay vÃ¬ 1.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a2/Bloodorb_gif.gif/revision/latest?cb=20241226215524\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/19/Blood_Orb_Multiplying_Spark.gif/revision/latest?cb=20241226215613\u0026format=original"
@@ -442,7 +442,7 @@
                     {
                         "mantraName":  "Scarlet Cyclone",
                         "spark":  "Multiplying",
-                        "effectVi":  "Bắn 3 lốc máu thay vì 1.",
+                        "effectVi":  "Báº¯n 3 lá»‘c mÃ¡u thay vÃ¬ 1.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/74/Scarlet_Cyclone_Gif.gif/revision/latest?cb=20241226215922\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/b4/ScarletCyclone%28Multiplying%29.gif/revision/latest?cb=20241226220025\u0026format=original"
@@ -450,7 +450,7 @@
                     {
                         "mantraName":  "Ice Cubes",
                         "spark":  "Multiplying",
-                        "effectVi":  "Tách từng khối băng để bắn lẻ từng lần theo thứ tự trái sang phải.",
+                        "effectVi":  "TÃ¡ch tá»«ng khá»‘i bÄƒng Ä‘á»ƒ báº¯n láº» tá»«ng láº§n theo thá»© tá»± trÃ¡i sang pháº£i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/38/Ice_Cubes.gif/revision/latest?cb=20240515144522\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/bc/Ice_Cubes_Multiplying_Spark.gif/revision/latest?cb=20240715163152\u0026format=original"
@@ -458,7 +458,7 @@
                     {
                         "mantraName":  "Lightning Clones",
                         "spark":  "Multiplying",
-                        "effectVi":  "Triệu hồi 2 clone sét mỗi lần cast (kết hợp được với Blast Spark).",
+                        "effectVi":  "Triá»‡u há»“i 2 clone sÃ©t má»—i láº§n cast (káº¿t há»£p Ä‘Æ°á»£c vá»›i Blast Spark).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/23/Lightning_clone.gif/revision/latest?cb=20240515152418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/31/Lightning_Clones_Multiplying_Spark.gif/revision/latest?cb=20240626132718\u0026format=original"
@@ -466,7 +466,7 @@
                     {
                         "mantraName":  "Fleeting Sparks",
                         "spark":  "Multiplying",
-                        "effectVi":  "Bắn 6 tia sét thay vì 3.",
+                        "effectVi":  "Báº¯n 6 tia sÃ©t thay vÃ¬ 3.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/df/Fleeting_Sparks.gif/revision/latest?cb=20261108193418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/91/Fleeting_Sparks_Multiplying_Spark.gif/revision/latest?cb=20240705200420\u0026format=original"
@@ -474,7 +474,7 @@
                     {
                         "mantraName":  "Grand Javelin",
                         "spark":  "Multiplying",
-                        "effectVi":  "Giáo sét tách thành 3 giáo nhỏ bay tỏa nhiều hướng.",
+                        "effectVi":  "GiÃ¡o sÃ©t tÃ¡ch thÃ nh 3 giÃ¡o nhá» bay tá»a nhiá»u hÆ°á»›ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/4e/Grand_Javelin_fixed.gif/revision/latest?cb=20240515152807\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/ae/Grand_Javelin_Multiplying_Spark.gif/revision/latest?cb=20240626131226\u0026format=original"
@@ -482,7 +482,7 @@
                     {
                         "mantraName":  "Spark Swap",
                         "spark":  "Multiplying",
-                        "effectVi":  "Giảm hồi chiêu nhưng giảm rất mạnh tầm đổi chỗ (tiếng búng tay nhiều hơn).",
+                        "effectVi":  "Giáº£m há»“i chiÃªu nhÆ°ng giáº£m ráº¥t máº¡nh táº§m Ä‘á»•i chá»— (tiáº¿ng bÃºng tay nhiá»u hÆ¡n).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/06/Sparkswap.gif/revision/latest?cb=20240515153700\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f6/Spark_Swap_Multiplying_Spark.gif/revision/latest?cb=20240715234124\u0026format=original"
@@ -490,7 +490,7 @@
                     {
                         "mantraName":  "Wind Forge",
                         "spark":  "Multiplying",
-                        "effectVi":  "Các viên đạn gió được bắn riêng từng viên một.",
+                        "effectVi":  "CÃ¡c viÃªn Ä‘áº¡n giÃ³ Ä‘Æ°á»£c báº¯n riÃªng tá»«ng viÃªn má»™t.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/13/Wind_Forge.gif/revision/latest?cb=20261108033534\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a0/Wind_Forge_Multiplying_Spark.gif/revision/latest?cb=20240626230217\u0026format=original"
@@ -498,7 +498,7 @@
                     {
                         "mantraName":  "Wind Gun",
                         "spark":  "Multiplying",
-                        "effectVi":  "Biến thành shotgun 4 viên đạn tầm trung thay vì 1 viên tầm xa (không đè Blast).",
+                        "effectVi":  "Biáº¿n thÃ nh shotgun 4 viÃªn Ä‘áº¡n táº§m trung thay vÃ¬ 1 viÃªn táº§m xa (khÃ´ng Ä‘Ã¨ Blast).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a7/Windgun.gif/revision/latest?cb=20240617081544\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/18/Wind_Gun_Multiplying_Spark.gif/revision/latest?cb=20240626124518\u0026format=original"
@@ -506,7 +506,7 @@
                     {
                         "mantraName":  "Shade Bringer",
                         "spark":  "Multiplying",
-                        "effectVi":  "Thêm 2 nhát chém bóng tối (kết hợp được với Spring Spark).",
+                        "effectVi":  "ThÃªm 2 nhÃ¡t chÃ©m bÃ³ng tá»‘i (káº¿t há»£p Ä‘Æ°á»£c vá»›i Spring Spark).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/bb/Shade_bringer.gif/revision/latest?cb=20250427185350\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/5/50/Shade_Bringer_with_Multiplying_Spark.gif/revision/latest?cb=20240628222900\u0026format=original"
@@ -514,7 +514,7 @@
                     {
                         "mantraName":  "Shade Devour",
                         "spark":  "Multiplying",
-                        "effectVi":  "Tạo 3 sóng xung kích thay vì 1 (kết hợp được với Blast thành 3 sóng lớn).",
+                        "effectVi":  "Táº¡o 3 sÃ³ng xung kÃ­ch thay vÃ¬ 1 (káº¿t há»£p Ä‘Æ°á»£c vá»›i Blast thÃ nh 3 sÃ³ng lá»›n).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/9d/Shade_Devour.gif/revision/latest?cb=20240626145609\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/3a/ShadeDevourMultiplyingSpark.gif/revision/latest?cb=20240628234145\u0026format=original"
@@ -522,7 +522,7 @@
                     {
                         "mantraName":  "Eclipse Kick",
                         "spark":  "Multiplying",
-                        "effectVi":  "Đá gây Daze kể cả khi địch đỡ hoặc né; nếu trúng có thể cast tiếp đòn gốc.",
+                        "effectVi":  "ÄÃ¡ gÃ¢y Daze ká»ƒ cáº£ khi Ä‘á»‹ch Ä‘á»¡ hoáº·c nÃ©; náº¿u trÃºng cÃ³ thá»ƒ cast tiáº¿p Ä‘Ã²n gá»‘c.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f9/EclipseKick.gif/revision/latest?cb=20240514190523\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/40/Multiplying_spark_eclipse_kick.gif/revision/latest?cb=20240628222807\u0026format=original"
@@ -530,7 +530,7 @@
                     {
                         "mantraName":  "Iron Tether",
                         "spark":  "Multiplying",
-                        "effectVi":  "Bắn 3 dây xích sắt thay vì 1.",
+                        "effectVi":  "Báº¯n 3 dÃ¢y xÃ­ch sáº¯t thay vÃ¬ 1.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c9/IronTether.gif/revision/latest?cb=20240516194013\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/8c/Iron_Tether_Multiplying_Spark.gif/revision/latest?cb=20240626142444\u0026format=original"
@@ -538,7 +538,7 @@
                     {
                         "mantraName":  "Scarlet Cyclone",
                         "spark":  "Reversal",
-                        "effectVi":  "Lốc máu bay đi rồi quay ngược về lại người dùng.",
+                        "effectVi":  "Lá»‘c mÃ¡u bay Ä‘i rá»“i quay ngÆ°á»£c vá» láº¡i ngÆ°á»i dÃ¹ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/74/Scarlet_Cyclone_Gif.gif/revision/latest?cb=20241226215922\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/9e/Scarlet_Cyclone_Reversal_Spark.gif/revision/latest?cb=20241227144406\u0026format=original"
@@ -546,7 +546,7 @@
                     {
                         "mantraName":  "Fire Blade",
                         "spark":  "Reversal",
-                        "effectVi":  "Tắt hiệu ứng của oath Starkindred trên chiêu Fire Blade.",
+                        "effectVi":  "Táº¯t hiá»‡u á»©ng cá»§a oath Starkindred trÃªn chiÃªu Fire Blade.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/63/Starkindred_Fireblade.gif/revision/latest?cb=20261215025757\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/00/Fire_Blade_Reversal_Spark.gif/revision/latest?cb=20240702182407\u0026format=original"
@@ -554,7 +554,7 @@
                     {
                         "mantraName":  "Burning Servants",
                         "spark":  "Reversal",
-                        "effectVi":  "Lính lửa quay mặt hướng ra ngoài thay vì vào trong và có khả năng ragdoll.",
+                        "effectVi":  "LÃ­nh lá»­a quay máº·t hÆ°á»›ng ra ngoÃ i thay vÃ¬ vÃ o trong vÃ  cÃ³ kháº£ nÄƒng ragdoll.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/63/Burning_Servants.gif/revision/latest?cb=20240515150016\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/87/Burning_Servants_Reversal_Spark.gif/revision/latest?cb=20250424012217\u0026format=original"
@@ -562,7 +562,7 @@
                     {
                         "mantraName":  "Flame Leap",
                         "spark":  "Reversal",
-                        "effectVi":  "Đập mạnh xuống đất hất tung kẻ xung quanh (hitbox dễ lỗi; dùng dưới nước sẽ ra bản thường).",
+                        "effectVi":  "Äáº­p máº¡nh xuá»‘ng Ä‘áº¥t háº¥t tung káº» xung quanh (hitbox dá»… lá»—i; dÃ¹ng dÆ°á»›i nÆ°á»›c sáº½ ra báº£n thÆ°á»ng).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/3e/Flameleap.gif/revision/latest?cb=20250424013817\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/ef/Flame_Leap_Reversal_Spark.gif/revision/latest?cb=20240626123518\u0026format=original"
@@ -570,7 +570,7 @@
                     {
                         "mantraName":  "Frozen Servants",
                         "spark":  "Reversal",
-                        "effectVi":  "Lính băng quay mặt hướng ra ngoài thay vì vào trong.",
+                        "effectVi":  "LÃ­nh bÄƒng quay máº·t hÆ°á»›ng ra ngoÃ i thay vÃ¬ vÃ o trong.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c3/Frozen_Soldiers_gif.gif/revision/latest?cb=20250430001339\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/5/50/Frozen_Servants_Reversal_Spark.gif/revision/latest?cb=20240715163405\u0026format=original"
@@ -578,7 +578,7 @@
                     {
                         "mantraName":  "Lightning Stream",
                         "spark":  "Reversal",
-                        "effectVi":  "Kéo bản thân bay tới địch thay vì kéo địch về.",
+                        "effectVi":  "KÃ©o báº£n thÃ¢n bay tá»›i Ä‘á»‹ch thay vÃ¬ kÃ©o Ä‘á»‹ch vá».",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/0a/Lightning_stream.gif/revision/latest?cb=20261108194657\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/86/Lightning_Stream_Reversal_Spark.gif/revision/latest?cb=20240626134036\u0026format=original"
@@ -586,7 +586,7 @@
                     {
                         "mantraName":  "Lightning Impact",
                         "spark":  "Reversal",
-                        "effectVi":  "Đẩy người dùng tiến nhẹ lên phía trước khi thi triển.",
+                        "effectVi":  "Äáº©y ngÆ°á»i dÃ¹ng tiáº¿n nháº¹ lÃªn phÃ­a trÆ°á»›c khi thi triá»ƒn.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/6c/Lightning_Impact.gif/revision/latest?cb=20240515152158\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/62/Lightning_Impact_Reversal_Spark.gif/revision/latest?cb=20240626225927\u0026format=original"
@@ -594,7 +594,7 @@
                     {
                         "mantraName":  "Air Force",
                         "spark":  "Reversal",
-                        "effectVi":  "Đảo chiều gió: hút mục tiêu lại gần thay vì đẩy ra xa.",
+                        "effectVi":  "Äáº£o chiá»u giÃ³: hÃºt má»¥c tiÃªu láº¡i gáº§n thay vÃ¬ Ä‘áº©y ra xa.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/44/AirForceGif.gif/revision/latest?cb=20240617081917\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/8e/Air_Force_Reversal_Spark.gif/revision/latest?cb=20240626124055\u0026format=original"
@@ -602,7 +602,7 @@
                     {
                         "mantraName":  "Chain Pull",
                         "spark":  "Reversal",
-                        "effectVi":  "Đảo chiều xích: đẩy đối thủ ra xa thay vì kéo vào.",
+                        "effectVi":  "Äáº£o chiá»u xÃ­ch: Ä‘áº©y Ä‘á»‘i thá»§ ra xa thay vÃ¬ kÃ©o vÃ o.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/14/Chain_Pull.gif/revision/latest?cb=20261025092334\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/4f/Chain_Pull_Reversal_Spark.gif/revision/latest?cb=20250430000208\u0026format=original"
@@ -610,7 +610,7 @@
                     {
                         "mantraName":  "Fire Gun",
                         "spark":  "Round",
-                        "effectVi":  "Đạn Fire Gun tách đôi thành 2 viên.",
+                        "effectVi":  "Äáº¡n Fire Gun tÃ¡ch Ä‘Ã´i thÃ nh 2 viÃªn.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/ed/FireGun.gif/revision/latest?cb=20240515150052\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c9/Fire_Gun_Round_Spark.gif/revision/latest?cb=20240626120717\u0026format=original"
@@ -618,7 +618,7 @@
                     {
                         "mantraName":  "Fire Palm",
                         "spark":  "Round",
-                        "effectVi":  "Tung luồng lửa ngắn hơn nhưng rộng hơn.",
+                        "effectVi":  "Tung luá»“ng lá»­a ngáº¯n hÆ¡n nhÆ°ng rá»™ng hÆ¡n.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/3/39/Fire_Palm.gif/revision/latest?cb=20240515150420\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/b3/Fire-palm-alt1-2025.gif/revision/latest?cb=20251113012358\u0026format=original"
@@ -626,7 +626,7 @@
                     {
                         "mantraName":  "Ice Eruption",
                         "spark":  "Round",
-                        "effectVi":  "Dựng tường băng bao quanh người (chỉ gây sát thương nếu tường mọc trúng địch).",
+                        "effectVi":  "Dá»±ng tÆ°á»ng bÄƒng bao quanh ngÆ°á»i (chá»‰ gÃ¢y sÃ¡t thÆ°Æ¡ng náº¿u tÆ°á»ng má»c trÃºng Ä‘á»‹ch).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/19/Ice_eruption_real.gif/revision/latest?cb=20250430003005\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/8a/Ice_Eruption_Round_Spark.gif/revision/latest?cb=20240711233650\u0026format=original"
@@ -634,7 +634,7 @@
                     {
                         "mantraName":  "Ice Carve",
                         "spark":  "Round",
-                        "effectVi":  "Lao nhanh về trước trong khi quay lưỡi băng quanh người (giống Warden\u0027s Blades).",
+                        "effectVi":  "Lao nhanh vá» trÆ°á»›c trong khi quay lÆ°á»¡i bÄƒng quanh ngÆ°á»i (giá»‘ng Warden\u0027s Blades).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/d0/Ice_carve.gif/revision/latest?cb=20240515144427\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c4/Ice_Carve_Round_Spark.gif/revision/latest?cb=20240711233404\u0026format=original"
@@ -642,7 +642,7 @@
                     {
                         "mantraName":  "Skyshatter Kick",
                         "spark":  "Round",
-                        "effectVi":  "Đá xuống đất; trúng đích sẽ hất cả 2 bay lên như uppercut (kích hoạt talent uppercut như Soaring Storm).",
+                        "effectVi":  "ÄÃ¡ xuá»‘ng Ä‘áº¥t; trÃºng Ä‘Ã­ch sáº½ háº¥t cáº£ 2 bay lÃªn nhÆ° uppercut (kÃ­ch hoáº¡t talent uppercut nhÆ° Soaring Storm).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a7/Skyshatter_Kick.gif/revision/latest?cb=20240515155820\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a5/Skyshatter_Kick_Round_Spark.gif/revision/latest?cb=20240626114108\u0026format=original"
@@ -650,7 +650,7 @@
                     {
                         "mantraName":  "Flame Repulsion",
                         "spark":  "Spring",
-                        "effectVi":  "Bắn projectile phát nổ thành sóng lửa đẩy lùi.",
+                        "effectVi":  "Báº¯n projectile phÃ¡t ná»• thÃ nh sÃ³ng lá»­a Ä‘áº©y lÃ¹i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c2/Fire_Replusion_gif.gif/revision/latest?cb=20240515145825\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a8/Flame_Repulsion_Spring_Spark.gif/revision/latest?cb=20240712235414\u0026format=original"
@@ -658,7 +658,7 @@
                     {
                         "mantraName":  "Searing Snare",
                         "spark":  "Spring",
-                        "effectVi":  "Gây ragdoll cho mục tiêu trúng đòn (có thể tự trúng chính mình).",
+                        "effectVi":  "GÃ¢y ragdoll cho má»¥c tiÃªu trÃºng Ä‘Ã²n (cÃ³ thá»ƒ tá»± trÃºng chÃ­nh mÃ¬nh).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/b8/Searing_Snare.gif/revision/latest?cb=20250430010100\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/85/Searing_Snare_Spring_Spark.gif/revision/latest?cb=20250430010548\u0026format=original"
@@ -666,7 +666,7 @@
                     {
                         "mantraName":  "Flame Ballista",
                         "spark":  "Spring",
-                        "effectVi":  "Nhảy lên không và hạ cánh chậm trong lúc tụ lực.",
+                        "effectVi":  "Nháº£y lÃªn khÃ´ng vÃ  háº¡ cÃ¡nh cháº­m trong lÃºc tá»¥ lá»±c.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/2e/Flame_Ballista.gif/revision/latest?cb=20240515151001\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/1/11/Flame_Ballista_Spring_Spark.gif/revision/latest?cb=20250429204845\u0026format=original"
@@ -674,7 +674,7 @@
                     {
                         "mantraName":  "Ice Carve",
                         "spark":  "Spring",
-                        "effectVi":  "Ném lưỡi băng về phía trước rồi thu ngược lại (làm chậm người dùng).",
+                        "effectVi":  "NÃ©m lÆ°á»¡i bÄƒng vá» phÃ­a trÆ°á»›c rá»“i thu ngÆ°á»£c láº¡i (lÃ m cháº­m ngÆ°á»i dÃ¹ng).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/d0/Ice_carve.gif/revision/latest?cb=20240515144427\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c7/Ice_Carve_Spring_Spark.gif/revision/latest?cb=20240711233234\u0026format=original"
@@ -682,7 +682,7 @@
                     {
                         "mantraName":  "Ice Lasers",
                         "spark":  "Spring",
-                        "effectVi":  "Tia băng dừng lại trong chớp mắt sau khi bắn rồi mới lao tới.",
+                        "effectVi":  "Tia bÄƒng dá»«ng láº¡i trong chá»›p máº¯t sau khi báº¯n rá»“i má»›i lao tá»›i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/71/Ice_Lasers.gif/revision/latest?cb=20240626140626\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/28/Ice_Lasers_Spring_Spark.gif/revision/latest?cb=20240715183654\u0026format=original"
@@ -690,7 +690,7 @@
                     {
                         "mantraName":  "Crystal Knee",
                         "spark":  "Spring",
-                        "effectVi":  "Tung thêm 1 cú đá xoay hất bay địch sau cú đá lộn ngược đầu tiên.",
+                        "effectVi":  "Tung thÃªm 1 cÃº Ä‘Ã¡ xoay háº¥t bay Ä‘á»‹ch sau cÃº Ä‘Ã¡ lá»™n ngÆ°á»£c Ä‘áº§u tiÃªn.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/6/6d/Crystal_Knee.gif/revision/latest?cb=20240626140428\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/2c/Crystal_Knee_Spring_Spark.gif/revision/latest?cb=20240715183606\u0026format=original"
@@ -698,7 +698,7 @@
                     {
                         "mantraName":  "Crystal Impale",
                         "spark":  "Spring",
-                        "effectVi":  "Bỏ hiệu ứng knockdown của chiêu.",
+                        "effectVi":  "Bá» hiá»‡u á»©ng knockdown cá»§a chiÃªu.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/fc/Crystal_Impale.gif/revision/latest?cb=20250430004309\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/05/Crystal_Impale_Spring_Spark.gif/revision/latest?cb=20240715183026\u0026format=original"
@@ -706,7 +706,7 @@
                     {
                         "mantraName":  "Shade Bringer",
                         "spark":  "Spring",
-                        "effectVi":  "Nhảy lên rồi bổ kiếm xuống (kết hợp được với Multiplying Spark).",
+                        "effectVi":  "Nháº£y lÃªn rá»“i bá»• kiáº¿m xuá»‘ng (káº¿t há»£p Ä‘Æ°á»£c vá»›i Multiplying Spark).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/bb/Shade_bringer.gif/revision/latest?cb=20250427185350\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/f/f4/Spring_spark_shade_bringer.gif/revision/latest?cb=20240628234335\u0026format=original"
@@ -714,7 +714,7 @@
                     {
                         "mantraName":  "Metal Kick",
                         "spark":  "Spring",
-                        "effectVi":  "Đổi thành cú drop-kick nhanh hơn và không gây knockdown.",
+                        "effectVi":  "Äá»•i thÃ nh cÃº drop-kick nhanh hÆ¡n vÃ  khÃ´ng gÃ¢y knockdown.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/29/Metal_kick.gif/revision/latest?cb=20240514201637\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/7b/Metal_Kick_Spring_Spark.gif/revision/latest?cb=20240626134835\u0026format=original"
@@ -722,7 +722,7 @@
                     {
                         "mantraName":  "Dash",
                         "spark":  "Spring",
-                        "effectVi":  "Giảm quãng đường lướt nhưng tăng từ 1 lên 2 lần dùng.",
+                        "effectVi":  "Giáº£m quÃ£ng Ä‘Æ°á»ng lÆ°á»›t nhÆ°ng tÄƒng tá»« 1 lÃªn 2 láº§n dÃ¹ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/b5/Dash.gif/revision/latest?cb=20240626224543\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/ba/Dash_Spring_Spark.gif/revision/latest?cb=20240626114900\u0026format=original"
@@ -730,7 +730,7 @@
                     {
                         "mantraName":  "Fire Forge",
                         "spark":  "Tornado",
-                        "effectVi":  "Xoay tròn thành lốc lửa và bắn dao găm lửa liên tiếp.",
+                        "effectVi":  "Xoay trÃ²n thÃ nh lá»‘c lá»­a vÃ  báº¯n dao gÄƒm lá»­a liÃªn tiáº¿p.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/0c/Fire_forge%282%29.gif/revision/latest?cb=20250424013416\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/8/8c/Fire_Forge_Tornado_Spark.gif/revision/latest?cb=20240626122247\u0026format=original"
@@ -738,7 +738,7 @@
                     {
                         "mantraName":  "Storm Blades",
                         "spark":  "Tornado",
-                        "effectVi":  "Triệu hồi vòng sét quay quanh người gây choáng và sát thương khi chạm.",
+                        "effectVi":  "Triá»‡u há»“i vÃ²ng sÃ©t quay quanh ngÆ°á»i gÃ¢y choÃ¡ng vÃ  sÃ¡t thÆ°Æ¡ng khi cháº¡m.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/77/Storm_Blades_Fixed.gif/revision/latest?cb=20240519100111\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/01/Storm_Blades_Tornado_Spark.gif/revision/latest?cb=20240626131954\u0026format=original"
@@ -746,7 +746,7 @@
                     {
                         "mantraName":  "Dark Blade",
                         "spark":  "Tornado",
-                        "effectVi":  "Thêm đòn xoay kiếm cuối giống Rising Flame nhưng không hất tung.",
+                        "effectVi":  "ThÃªm Ä‘Ã²n xoay kiáº¿m cuá»‘i giá»‘ng Rising Flame nhÆ°ng khÃ´ng háº¥t tung.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/29/Dark_Blade.gif/revision/latest?cb=20240701175355\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/71/Dark_Blade_Tornado_Spark.gif/revision/latest?cb=20240701181833\u0026format=original"
@@ -754,7 +754,7 @@
                     {
                         "mantraName":  "Scarlet Cyclone",
                         "spark":  "Multiplying + Reversal",
-                        "effectVi":  "Bắn 3 lốc máu và cả 3 đều quay trở về người dùng.",
+                        "effectVi":  "Báº¯n 3 lá»‘c mÃ¡u vÃ  cáº£ 3 Ä‘á»u quay trá»Ÿ vá» ngÆ°á»i dÃ¹ng.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/74/Scarlet_Cyclone_Gif.gif/revision/latest?cb=20241226215922\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/d5/Scarlet_Cyclone_Multiplying_Spark_Reversal_Spark.gif/revision/latest?cb=20241227144706\u0026format=original"
@@ -762,7 +762,7 @@
                     {
                         "mantraName":  "Fire Gun",
                         "spark":  "Blast + Round",
-                        "effectVi":  "Bắn nhiều tia theo hướng ngẫu nhiên và phát nổ khi trúng người.",
+                        "effectVi":  "Báº¯n nhiá»u tia theo hÆ°á»›ng ngáº«u nhiÃªn vÃ  phÃ¡t ná»• khi trÃºng ngÆ°á»i.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/ed/FireGun.gif/revision/latest?cb=20240515150052\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/03/Fire_Gun_Blast_Spark_%2B_Round_Spark.gif/revision/latest?cb=20240626120746\u0026format=original"
@@ -770,7 +770,7 @@
                     {
                         "mantraName":  "Fleeting Sparks",
                         "spark":  "Multiplying + Magnet",
-                        "effectVi":  "Bắn 6 tia sét bám mục tiêu gắt hơn và bỏ tia laser.",
+                        "effectVi":  "Báº¯n 6 tia sÃ©t bÃ¡m má»¥c tiÃªu gáº¯t hÆ¡n vÃ  bá» tia laser.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/d/df/Fleeting_Sparks.gif/revision/latest?cb=20261108193418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/4/4c/Fleeting_Sparks_Multiplying_Spark_%2B_Magnet_Spark.gif/revision/latest?cb=20240705200744\u0026format=original"
@@ -778,7 +778,7 @@
                     {
                         "mantraName":  "Lightning Clones",
                         "spark":  "Multiplying + Blast",
-                        "effectVi":  "Triệu hồi 2 clone sét phát nổ khi chạm địch (có thể gây sát thương cả cho bản thân).",
+                        "effectVi":  "Triá»‡u há»“i 2 clone sÃ©t phÃ¡t ná»• khi cháº¡m Ä‘á»‹ch (cÃ³ thá»ƒ gÃ¢y sÃ¡t thÆ°Æ¡ng cáº£ cho báº£n thÃ¢n).",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/23/Lightning_clone.gif/revision/latest?cb=20240515152418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/20/Lightning_Clones_Multiplying_Spark_Blast_Spark.gif/revision/latest?cb=20240626133207\u0026format=original"
@@ -786,7 +786,7 @@
                     {
                         "mantraName":  "Wind Gun",
                         "spark":  "Multiplying + Blast",
-                        "effectVi":  "Bắn 3 loạt đạn gió ngắn kiểu shotgun liên tiếp.",
+                        "effectVi":  "Báº¯n 3 loáº¡t Ä‘áº¡n giÃ³ ngáº¯n kiá»ƒu shotgun liÃªn tiáº¿p.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/a/a7/Windgun.gif/revision/latest?cb=20240617081544\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/0/02/Wind_Gun_Multiplying_Spark_%2B_Blast_Spark.gif/revision/latest?cb=20240626124913\u0026format=original"
@@ -794,7 +794,7 @@
                     {
                         "mantraName":  "Shade Bringer",
                         "spark":  "Multiplying + Spring",
-                        "effectVi":  "Nhảy lao tới tạo vụ nổ rồi thực hiện 2 nhát chém.",
+                        "effectVi":  "Nháº£y lao tá»›i táº¡o vá»¥ ná»• rá»“i thá»±c hiá»‡n 2 nhÃ¡t chÃ©m.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/b/bb/Shade_bringer.gif/revision/latest?cb=20250427185350\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/9d/Shade_bringer_multiplication_%2B_spring.gif/revision/latest?cb=20240628234510\u0026format=original"
@@ -802,7 +802,7 @@
                     {
                         "mantraName":  "Shade Devour",
                         "spark":  "Blast + Multiplying",
-                        "effectVi":  "Tạo 3 sóng xung kích bóng tối lớn hơn rất nhiều.",
+                        "effectVi":  "Táº¡o 3 sÃ³ng xung kÃ­ch bÃ³ng tá»‘i lá»›n hÆ¡n ráº¥t nhiá»u.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/9/9d/Shade_Devour.gif/revision/latest?cb=20240626145609\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/c/c4/Shade_Devour_Blast_Spark_%2B_Multiplying_Spark.gif/revision/latest?cb=20240628234759\u0026format=original"
@@ -810,7 +810,7 @@
                     {
                         "mantraName":  "Lightning Clones",
                         "spark":  "Blast (+ Static Flash Clone)",
-                        "effectVi":  "Clone sét khi biến mất sẽ giáng thêm 1 tia sét (Lightning Strike) nhờ talent Static Flash Clone.",
+                        "effectVi":  "Clone sÃ©t khi biáº¿n máº¥t sáº½ giÃ¡ng thÃªm 1 tia sÃ©t (Lightning Strike) nhá» talent Static Flash Clone.",
                         "etherMult":  1,
                         "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/2/23/Lightning_clone.gif/revision/latest?cb=20240515152418\u0026format=original",
                         "modifiedGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/e/e9/Lightning_Clones_Static_Flash_Clone.gif/revision/latest?cb=20250506170005\u0026format=original"
@@ -818,15 +818,15 @@
                     {
                         "mantraName":  "Ice Lasers",
                         "spark":  "Cloud Stone",
-                        "effectVi":  "Bắn ra nhiều tia băng liên tiếp (tương tác đặc biệt với Cloud Stone / Stratus Stone).",
+                        "effectVi":  "Báº¯n ra nhiá»u tia bÄƒng liÃªn tiáº¿p (tÆ°Æ¡ng tÃ¡c Ä‘áº·c biá»‡t vá»›i Cloud Stone / Stratus Stone).",
                         "etherMult":  1,
-                        "originalGifUrl":  null,
+                        "originalGifUrl":  "https://static.wikia.nocookie.net/project-deepwoken/images/7/71/Ice_Lasers.gif/revision/latest?cb=20240626140626\u0026format=original",
                         "modifiedGifUrl":  null
                     },
                     {
                         "mantraName":  "Shadow Seekers",
                         "spark":  "Cloud Stone",
-                        "effectVi":  "Triệu hồi thêm nhiều projectile bóng tối truy đuổi hơn.",
+                        "effectVi":  "Triá»‡u há»“i thÃªm nhiá»u projectile bÃ³ng tá»‘i truy Ä‘uá»•i hÆ¡n.",
                         "etherMult":  1,
                         "originalGifUrl":  null,
                         "modifiedGifUrl":  null
@@ -834,7 +834,7 @@
                     {
                         "mantraName":  "Glacial Arc",
                         "spark":  "Glass Stone",
-                        "effectVi":  "Điểm va chạm của Glacial Arc tạo vụ nổ gai băng lớn xung quanh (tương tự Ice Eruption Round Spark nhưng nhỏ hơn).",
+                        "effectVi":  "Äiá»ƒm va cháº¡m cá»§a Glacial Arc táº¡o vá»¥ ná»• gai bÄƒng lá»›n xung quanh (tÆ°Æ¡ng tá»± Ice Eruption Round Spark nhÆ°ng nhá» hÆ¡n).",
                         "etherMult":  1,
                         "originalGifUrl":  null,
                         "modifiedGifUrl":  null

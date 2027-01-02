@@ -22,7 +22,7 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.10.0`)
+## Giao diện & Bố cục (`v3.10.1`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
@@ -30,7 +30,7 @@
   - Dòng 2: `Max Ether | Max Tempo | Ngân sách Combo | Ether dự phòng`.
   - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Talents`** | **`Mantras`** | **`Simulator`** | **`Summary`**.
 - **Quick Wiki & `Progress` Right-Side Drawers (bên phải, bật/tắt loại trừ lẫn nhau)**:
-  - **`Wiki`**: hover xem trước tức thì (`125ms` debounce), click ghim `RECENT`, nút **`Ghim` / `Bỏ ghim`**, và mục **`XEM TRƯỚC SPARK / MOD`** (hiệu ứng riêng từng Mantra + 2 ô GIF **`Gốc` | `Sau khi gắn`** tải on-demand, cache ổ cứng tại `%AppData%\ZetaDeepwokenTool\cache\gifs\`).
+  - **`Wiki`**: hover xem trước tức thì (`125ms` debounce), click ghim `RECENT`, nút **`Ghim` / `Bỏ ghim`**, và mục **`XEM TRƯỚC SPARK / MOD`** (hiệu ứng riêng từng Mantra + 2 ô GIF **`Gốc` | `Sau khi gắn`** tự động tải on-demand & cache ổ cứng tại `%AppData%\ZetaDeepwokenTool\cache\gifs\`).
   - **`Progress`** (giống `deepwoken.co`): 5 tab **`Plan | Next | Talents | Live | Me`** — lộ trình `P1..=P20`, **`Next`** (tối ưu thứ tự tăng stat theo chuỗi `prereqs` + tự gom talent mở miễn phí + 1-click **`Áp dụng bước này`**), `Shrine of Order` 1-click (`-25` cap cho stat thường/vũ khí, attunement không chặn), checkbox theo dõi **`Mantra` đã lấy**, `Live` hỗ trợ **`Quét màn hình (Scan)`** đa màn hình + **Win32 layered click-through `TAKE` overlay** (`PRE-SHRINE TAKE` / `TAKE` / `BUILD`, phím tắt toàn cục **`Ctrl+E`** — cần Roblox ở chế độ Windowed/Borderless) + `Ctrl+V`/kéo-thả + `Pop out` Always-On-Top, `Me` hỗ trợ `Paste from game`. *(Đã sửa lỗi vẽ `LayerId::background()` sau `SidePanel::right` ở `v3.7.0` khiến sidebar bị che đen.)*
 
 ---

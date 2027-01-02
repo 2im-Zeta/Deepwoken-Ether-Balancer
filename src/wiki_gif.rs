@@ -406,8 +406,9 @@ impl WikiGifCache {
                             );
                             ui.allocate_ui_with_layout(
                                 Vec2::new((slot_w - 12.0).max(60.0), (slot_h - 20.0).max(46.0)),
-                                Layout::centered_and_justified(egui::Direction::TopDown),
+                                Layout::top_down(Align::Center),
                                 |ui| {
+                                    ui.add_space(((slot_h - 46.0) * 0.5).max(4.0));
                                     if ui
                                         .add(
                                             egui::Button::new(
@@ -415,7 +416,8 @@ impl WikiGifCache {
                                             )
                                             .fill(tp.bg_card)
                                             .stroke(Stroke::new(1.0_f32, tp.border_outer))
-                                            .rounding(Rounding::same(tp.rounding)),
+                                            .rounding(Rounding::same(tp.rounding))
+                                            .min_size(Vec2::new(68.0, 24.0)),
                                         )
                                         .clicked()
                                     {
@@ -604,5 +606,21 @@ mod tests {
         let dec = decode_gif_bytes(&buf.into_inner()).expect("decode png fallback");
         assert_eq!(dec.frames.len(), 1);
         assert_eq!(dec.frames[0].size, [320, 160]);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_ureq_fetch_and_decode_ice_carve_gifs() {
+        let urls = [
+            "https://static.wikia.nocookie.net/project-deepwoken/images/d/d0/Ice_carve.gif/revision/latest?cb=20240515144427&format=original",
+            "https://static.wikia.nocookie.net/project-deepwoken/images/c/c7/Ice_Carve_Spring_Spark.gif/revision/latest?cb=20240711233234&format=original",
+        ];
+        for u in urls {
+            let dec = load_or_fetch_gif(u).expect("live ureq fetch and decode");
+            assert!(!dec.frames.is_empty());
+            assert!(dec.frames.len() <= MAX_GIF_FRAMES);
+            assert!(dec.frames[0].size[0] <= MAX_GIF_WIDTH as usize);
+            assert!(dec.frames[0].size[1] <= MAX_GIF_HEIGHT as usize);
+        }
     }
 }

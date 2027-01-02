@@ -332,7 +332,7 @@ impl BalancerApp {
             wiki_recent: Vec::new(),
             wiki_gif_cache: wiki_gif::WikiGifCache::default(),
             wiki_preview_spark: None,
-            wiki_auto_load_gif: false,
+            wiki_auto_load_gif: true,
             feint_mantra_id: String::new(),
             feint_followup_mode: 0,
             feint_followup_id: String::new(),

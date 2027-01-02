@@ -213,6 +213,12 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                                             tp.accent_neg,
                                         ));
                                     }
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.checkbox(
+                                            &mut app.wiki_auto_load_gif,
+                                            RichText::new("Tự tải GIF").size(9.5).color(tp.text_muted),
+                                        );
+                                    });
                                 });
                                 ui.add(
                                     egui::Label::new(
@@ -224,7 +230,7 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                                 );
                                 if eff.original_gif_url.is_some() || eff.modified_gif_url.is_some() {
                                     let slot_w = ((ui.available_width() - 8.0) * 0.5).clamp(130.0, 276.0);
-                                    let slot_h = 104.0;
+                                    let slot_h = 128.0;
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 8.0;
                                         app.wiki_gif_cache.draw_slot(
@@ -254,21 +260,26 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 });
 
             ui.add_space(8.0);
-            draw_mod_tier_grid(
-                ui,
-                "Tier 1 Modifiers (+10 E / viên  •  Neuroplasticity: +8)",
-                1,
-                per_cap,
-                &mut modal.temp_mods,
-            );
-            ui.add_space(10.0);
-            draw_mod_tier_grid(
-                ui,
-                "Tier 2 Modifiers (+20 E / viên  •  Neuroplasticity: +16)",
-                2,
-                per_cap,
-                &mut modal.temp_mods,
-            );
+            ScrollArea::vertical()
+                .id_salt("mod_modal_tiers_scroll")
+                .max_height(310.0)
+                .show(ui, |ui| {
+                    draw_mod_tier_grid(
+                        ui,
+                        "Tier 1 Modifiers (+10 E / viên  •  Neuroplasticity: +8)",
+                        1,
+                        per_cap,
+                        &mut modal.temp_mods,
+                    );
+                    ui.add_space(10.0);
+                    draw_mod_tier_grid(
+                        ui,
+                        "Tier 2 Modifiers (+20 E / viên  •  Neuroplasticity: +16)",
+                        2,
+                        per_cap,
+                        &mut modal.temp_mods,
+                    );
+                });
 
             ui.add_space(10.0);
             wiki_divider(ui, &tp);
