@@ -10,7 +10,199 @@ pub const MANTRAS_RAW: &str = include_str!("../data/mantras.json");
 pub const MANTRA_DMG_RAW: &str = include_str!("../data/mantra_dmg.json");
 pub const OUTFITS_RAW: &str = include_str!("../data/outfits.json");
 pub const TALENT_STATS_RAW: &str = include_str!("../data/talent_stats.json");
+pub const SPARK_EFFECTS_RAW: &str = include_str!("../data/spark_effects.json");
 pub const CURRENT_DATA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RegularModStat {
+    pub name: String,
+    pub tier: u8,
+    pub size: i32,
+    pub speed: i32,
+    pub range: i32,
+    pub aoe: i32,
+    pub duration: i32,
+    pub intensity: i32,
+    pub ether: i32,
+    pub neuro_ether: i32,
+    pub note_vi: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SparkEffectEntry {
+    pub mantra_name: String,
+    pub spark: String,
+    pub effect_vi: String,
+    #[serde(default = "default_one_f64")]
+    pub ether_mult: f64,
+    pub original_gif_url: Option<String>,
+    pub modified_gif_url: Option<String>,
+}
+
+fn default_one_f64() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SparkEffectsDb {
+    pub regular_modifiers: Vec<RegularModStat>,
+    pub spark_compatible: BTreeMap<String, Vec<String>>,
+    pub effects: Vec<SparkEffectEntry>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModStatDelta {
+    pub size: i32,
+    pub speed: i32,
+    pub range: i32,
+    pub aoe: i32,
+    pub duration: i32,
+    pub intensity: i32,
+    pub ether_add: i32,
+}
+
+pub fn spark_effects_db() -> &'static SparkEffectsDb {
+    static DB: OnceLock<SparkEffectsDb> = OnceLock::new();
+    DB.get_or_init(|| serde_json::from_str(SPARK_EFFECTS_RAW).unwrap_or_default())
+}
+
+pub fn regular_mod_note(name: &str) -> Option<&'static str> {
+    spark_effects_db()
+        .regular_modifiers
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case(name))
+        .map(|m| m.note_vi.as_str())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn compute_mod_stat_delta(mods: &BTreeMap<String, u32>, neuro: bool) -> ModStatDelta {
+    let mut d = ModStatDelta::default();
+    let db = spark_effects_db();
+    for (name, &cnt) in mods {
+        if cnt == 0 {
+            continue;
+        }
+        let c = cnt as i32;
+        if let Some(rm) = db
+            .regular_modifiers
+            .iter()
+            .find(|x| x.name.eq_ignore_ascii_case(name))
+        {
+            d.size += rm.size * c;
+            d.speed += rm.speed * c;
+            d.range += rm.range * c;
+            d.aoe += rm.aoe * c;
+            d.duration += rm.duration * c;
+            d.intensity += rm.intensity * c;
+            d.ether_add += if neuro { rm.neuro_ether * c } else { rm.ether * c };
+        }
+    }
+    d
+}
+
+pub fn format_mod_delta_summary(d: &ModStatDelta) -> String {
+    let fmt = |lbl: &str, v: i32| {
+        if v > 0 {
+            format!("{} +{}", lbl, v)
+        } else {
+            format!("{} {}", lbl, v)
+        }
+    };
+    let mut parts = Vec::new();
+    for (lbl, v) in [
+        ("Size", d.size),
+        ("Speed", d.speed),
+        ("Range", d.range),
+        ("AoE", d.aoe),
+        ("Duration", d.duration),
+        ("Intensity", d.intensity),
+    ] {
+        if v != 0 {
+            parts.push(fmt(lbl, v));
+        }
+    }
+    if d.ether_add != 0 {
+        parts.push(fmt("Ether", d.ether_add));
+    }
+    if parts.is_empty() {
+        "Chưa có thay đổi chỉ số.".to_string()
+    } else {
+        parts.join(" • ")
+    }
+}
+
+fn norm_spark_tokens(spark: &str) -> Vec<String> {
+    spark
+        .split('+')
+        .map(|s| s.trim().trim_end_matches(" Spark").trim_end_matches(" spark").trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s != "none")
+        .collect()
+}
+
+pub fn spark_effects_for_mantra(mantra_name: &str) -> Vec<&'static SparkEffectEntry> {
+    let mn = mantra_name.trim().to_ascii_lowercase();
+    spark_effects_db()
+        .effects
+        .iter()
+        .filter(|e| e.mantra_name.eq_ignore_ascii_case(&mn))
+        .collect()
+}
+
+pub fn spark_effect_match(mantra_name: &str, spark: &str) -> Option<&'static SparkEffectEntry> {
+    let sp = spark.trim();
+    if sp.is_empty() || sp.eq_ignore_ascii_case("None") {
+        return None;
+    }
+    let mn = mantra_name.trim();
+    let entries = spark_effects_for_mantra(mn);
+    if let Some(exact) = entries.iter().copied().find(|e| e.spark.eq_ignore_ascii_case(sp)) {
+        return Some(exact);
+    }
+    // Order-insensitive match for paired sparks (e.g. "Blast + Multiplying" vs "Multiplying + Blast").
+    let mut want = norm_spark_tokens(sp);
+    if want.is_empty() {
+        return None;
+    }
+    want.sort();
+    entries.into_iter().find(|e| {
+        if e.spark.contains('(') {
+            return false;
+        }
+        let mut have = norm_spark_tokens(&e.spark);
+        have.sort();
+        have == want
+    })
+}
+
+/// Checks Wiki spark compatibility (`None` = no spark selected, `Some(true)` = listed compatible,
+/// `Some(false)` = not listed on Wiki — may cause `Incompatible Ingredients`).
+pub fn check_spark_compatibility(mantra_name: &str, spark: &str) -> Option<bool> {
+    let tokens = norm_spark_tokens(spark);
+    if tokens.is_empty() {
+        return None;
+    }
+    if spark_effect_match(mantra_name, spark).is_some() {
+        return Some(true);
+    }
+    let db = spark_effects_db();
+    let mn = mantra_name.trim();
+    let all_ok = tokens.iter().all(|tok| {
+        let compat_hit = db
+            .spark_compatible
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(tok))
+            .is_some_and(|(_, list)| list.iter().any(|x| x.eq_ignore_ascii_case(mn)));
+        let effect_hit = db
+            .effects
+            .iter()
+            .any(|e| e.mantra_name.eq_ignore_ascii_case(mn) && norm_spark_tokens(&e.spark).contains(tok));
+        compat_hit || effect_hit
+    });
+    Some(all_ok)
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -142,8 +334,8 @@ pub const MODIFIERS: &[ModifierDef] = &[
     ModifierDef { name: "Glass Stone", tier: 1, eff: "AoE +2, Duration -1" },
     ModifierDef { name: "Aeon Logstone", tier: 1, eff: "Duration +2, Range -1" },
     ModifierDef { name: "Stratus Stone", tier: 2, eff: "Size +3, Speed -1" },
-    ModifierDef { name: "Rush Shard", tier: 2, eff: "Speed +3, Duration -1" },
-    ModifierDef { name: "Perfect Lens", tier: 2, eff: "Range +3, Size -1" },
+    ModifierDef { name: "Rush Shard", tier: 2, eff: "Speed +3" },
+    ModifierDef { name: "Perfect Lens", tier: 2, eff: "Range +3" },
     ModifierDef { name: "Magnifying Stone", tier: 2, eff: "AoE +3, Duration -1" },
     ModifierDef { name: "Eternal Logstone", tier: 2, eff: "Duration +3, Range -1" },
     ModifierDef { name: "Vibrant Gem", tier: 2, eff: "Intensity +2" },
@@ -172,6 +364,9 @@ pub const SPARKS: &[&str] = &[
     "Reversal",
     "Blast + Round",
     "Multiplying + Magnet",
+    "Multiplying + Blast",
+    "Multiplying + Reversal",
+    "Multiplying + Spring",
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -2096,5 +2291,34 @@ mod tests {
         assert_eq!(si.songchant, 6);
         assert_eq!(si.bloodless_stat, 90);
         assert!(si.cryonis && si.ether_overdrive);
+    }
+
+    #[test]
+    fn spark_effects_db_and_mod_delta_work() {
+        let db = spark_effects_db();
+        assert_eq!(db.regular_modifiers.len(), 11);
+        assert!(db.effects.len() >= 70);
+
+        let mut mods = BTreeMap::new();
+        mods.insert("Cloud Stone".to_string(), 2);
+        mods.insert("Vibrant Gem".to_string(), 1);
+        let d_std = compute_mod_stat_delta(&mods, false);
+        assert_eq!((d_std.size, d_std.speed, d_std.intensity, d_std.ether_add), (4, -2, 2, 40));
+        let d_neuro = compute_mod_stat_delta(&mods, true);
+        assert_eq!(d_neuro.ether_add, 32);
+        assert!(format_mod_delta_summary(&d_std).contains("Size +4"));
+        assert!(format_mod_delta_summary(&d_std).contains("Speed -2"));
+        assert!(format_mod_delta_summary(&d_std).contains("Ether +40"));
+
+        let sg = spark_effect_match("Shadow Gun", "Blast").expect("Shadow Gun Blast");
+        assert!((sg.ether_mult - 3.0).abs() < 1e-6);
+        assert!(sg.original_gif_url.as_deref().unwrap_or("").contains("format=original"));
+        assert!(sg.modified_gif_url.as_deref().unwrap_or("").contains("format=original"));
+
+        // Order-insensitive paired spark match
+        assert!(spark_effect_match("Shade Devour", "Multiplying + Blast").is_some());
+        assert_eq!(check_spark_compatibility("Shadow Gun", "Blast"), Some(true));
+        assert_eq!(check_spark_compatibility("Fire Gun", "Tornado"), Some(false));
+        assert_eq!(check_spark_compatibility("Fire Gun", "None"), None);
     }
 }

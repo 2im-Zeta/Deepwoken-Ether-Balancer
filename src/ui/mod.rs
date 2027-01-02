@@ -1044,6 +1044,118 @@ fn draw_wiki_mantra_inspector(
         }
         if !any_mod {
             ui.label(RichText::new("Chưa gắn modifier / spark.").size(10.5).color(tp.text_dim));
+        } else {
+            let delta = model::compute_mod_stat_delta(&it.mods, app.state.neuro);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(model::format_mod_delta_summary(&delta))
+                        .size(9.5)
+                        .color(tp.text_muted),
+                )
+                .wrap(),
+            );
+        }
+
+        // Spark & Modifier Effect Preview (with cached on-demand Wiki GIFs)
+        let spark_effects = model::spark_effects_for_mantra(&m.name);
+        if !spark_effects.is_empty() {
+            wiki_divider(ui, &tp);
+            ui.horizontal(|ui| {
+                ui.label(rt_bold("XEM TRƯỚC SPARK / MOD", 9.5, tp.text_dim));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.checkbox(
+                        &mut app.wiki_auto_load_gif,
+                        RichText::new("Tự tải GIF").size(9.0).color(tp.text_muted),
+                    );
+                });
+            });
+
+            let chosen_spark = app
+                .wiki_preview_spark
+                .as_ref()
+                .filter(|(mid, _)| mid == &m.id)
+                .map(|(_, sp)| sp.clone())
+                .filter(|sp| spark_effects.iter().any(|e| &e.spark == sp))
+                .or_else(|| {
+                    model::spark_effect_match(&m.name, &it.spark).map(|e| e.spark.clone())
+                })
+                .unwrap_or_else(|| spark_effects[0].spark.clone());
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for eff in &spark_effects {
+                    let active = eff.spark == chosen_spark;
+                    let is_eq = model::spark_effect_match(&m.name, &it.spark)
+                        .is_some_and(|x| x.spark == eff.spark);
+                    let lbl = if is_eq {
+                        format!("{} (Đang dùng)", eff.spark)
+                    } else {
+                        eff.spark.clone()
+                    };
+                    if ui
+                        .add(flat_btn(
+                            if active {
+                                rt_bold(lbl, 9.2, tp.header_text)
+                            } else {
+                                RichText::new(lbl).size(9.2).color(tp.text_main)
+                            },
+                            if active { tp.header_bg } else { tp.bg_input },
+                            if active { tp.border_outer } else { tp.border_inner },
+                            tp.rounding,
+                        ))
+                        .clicked()
+                    {
+                        app.wiki_preview_spark = Some((m.id.clone(), eff.spark.clone()));
+                    }
+                }
+            });
+
+            if let Some(eff) = spark_effects.iter().find(|e| e.spark == chosen_spark) {
+                if eff.ether_mult > 1.0 {
+                    let est = (cost.final_cost as f64 * eff.ether_mult).round() as i32;
+                    ui.label(rt_bold(
+                        format!("Cảnh báo: ×{:.0} Ether thực tế (~{} E)", eff.ether_mult, est),
+                        9.8,
+                        tp.accent_neg,
+                    ));
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&eff.effect_vi)
+                            .size(10.0)
+                            .color(tp.text_main),
+                    )
+                    .wrap(),
+                );
+                if eff.original_gif_url.is_some() || eff.modified_gif_url.is_some() {
+                    let gif_ctx = ui.ctx().clone();
+                    let slot_w = ((ui.available_width() - 6.0) * 0.5).clamp(88.0, 165.0);
+                    let slot_h = 92.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        app.wiki_gif_cache.draw_slot(
+                            ui,
+                            &gif_ctx,
+                            eff.original_gif_url.as_deref(),
+                            "Gốc (Original)",
+                            slot_w,
+                            slot_h,
+                            app.wiki_auto_load_gif,
+                            &tp,
+                        );
+                        app.wiki_gif_cache.draw_slot(
+                            ui,
+                            &gif_ctx,
+                            eff.modified_gif_url.as_deref(),
+                            "Sau khi gắn",
+                            slot_w,
+                            slot_h,
+                            app.wiki_auto_load_gif,
+                            &tp,
+                        );
+                    });
+                }
+            }
         }
 
         // Bloodless vs Blue insight

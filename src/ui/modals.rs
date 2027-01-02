@@ -23,7 +23,7 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .default_width(610.0)
+        .default_width(620.0)
         .show(ctx, |ui| {
             ui.label(
                 RichText::new(format!(
@@ -39,11 +39,22 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
             preview_it.mods = modal.temp_mods.clone();
             preview_it.spark = modal.temp_spark.clone();
             let preview = app.state.mantra_cost(&m, &preview_it);
+            let delta = model::compute_mod_stat_delta(&modal.temp_mods, app.state.neuro);
+            let compat = model::check_spark_compatibility(&m.name, &modal.temp_spark);
+            let matched_spark_eff = model::spark_effect_match(&m.name, &modal.temp_spark);
+            let special_mod_eff: Option<&model::SparkEffectEntry> = if matched_spark_eff.is_none() {
+                model::spark_effects_for_mantra(&m.name)
+                    .into_iter()
+                    .find(|e| modal.temp_mods.get(&e.spark).copied().unwrap_or(0) > 0)
+            } else {
+                None
+            };
+            let active_eff = matched_spark_eff.or(special_mod_eff);
 
             ui.horizontal(|ui| {
                 ui.label(rt_bold("Spark:", 12.0, tp.text_main));
                 ComboBox::from_id_salt("modal_spark")
-                    .width(200.0)
+                    .width(215.0)
                     .selected_text(if modal.temp_spark == "None" {
                         "— Không Spark —"
                     } else {
@@ -74,7 +85,175 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 });
             });
 
-            ui.add_space(10.0);
+            // Live "Thay đổi dữ liệu thực tế" preview panel
+            ui.add_space(7.0);
+            Frame::none()
+                .fill(tp.bg_input)
+                .stroke(Stroke::new(1.0_f32, tp.border_inner))
+                .rounding(Rounding::same(tp.rounding))
+                .inner_margin(Margin::symmetric(10.0, 7.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.horizontal(|ui| {
+                        ui.label(rt_bold("THAY ĐỔI DỮ LIỆU THỰC TẾ", 9.8, tp.text_main));
+                        if app.state.neuro {
+                            ui.label(
+                                RichText::new("• Neuroplasticity (-20% E mod)")
+                                    .size(9.5)
+                                    .color(tp.accent_pos),
+                            );
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            match compat {
+                                Some(true) => {
+                                    ui.label(rt_bold("Tương thích (Wiki)", 9.5, tp.accent_pos));
+                                }
+                                Some(false) => {
+                                    ui.label(rt_bold(
+                                        "Cảnh báo: Có thể Incompatible Ingredients",
+                                        9.5,
+                                        tp.accent_neg,
+                                    ));
+                                }
+                                None => {}
+                            }
+                        });
+                    });
+
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        for (lbl, val) in [
+                            ("Size", delta.size),
+                            ("Speed", delta.speed),
+                            ("Range", delta.range),
+                            ("AoE", delta.aoe),
+                            ("Duration", delta.duration),
+                            ("Intensity", delta.intensity),
+                            ("Ether", delta.ether_add),
+                        ] {
+                            let (fg, bg) = if val == 0 {
+                                (tp.text_dim, tp.bg_card)
+                            } else if lbl == "Ether" {
+                                (tp.accent_warn, tp.bg_warn)
+                            } else if val > 0 {
+                                (tp.accent_pos, tp.bg_pos)
+                            } else {
+                                (tp.accent_neg, tp.bg_neg)
+                            };
+                            let txt = if val > 0 {
+                                format!("{} +{}", lbl, val)
+                            } else {
+                                format!("{} {}", lbl, val)
+                            };
+                            Frame::none()
+                                .fill(bg)
+                                .stroke(Stroke::new(1.0_f32, fg.linear_multiply(0.45)))
+                                .rounding(Rounding::same(tp.rounding))
+                                .inner_margin(Margin::symmetric(6.0, 2.0))
+                                .show(ui, |ui| {
+                                    ui.label(rt_bold(txt, 9.8, fg));
+                                });
+                        }
+                    });
+
+                    if compat == Some(false) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!(
+                                    "Lưu ý: \"{}\" chưa nằm trong danh sách {} Spark trên Wiki — kiểm tra kỹ trước khi gắn tại Mantra Lectern (gắn sai có thể mất Spark).",
+                                    m.name, modal.temp_spark
+                                ))
+                                .size(9.6)
+                                .color(tp.accent_neg),
+                            )
+                            .wrap(),
+                        );
+                    }
+
+                    if let Some(eff) = active_eff {
+                        Frame::none()
+                            .fill(if eff.ether_mult > 1.0 {
+                                tp.bg_neg
+                            } else {
+                                tp.bg_pos
+                            })
+                            .stroke(Stroke::new(
+                                1.0_f32,
+                                if eff.ether_mult > 1.0 {
+                                    tp.accent_neg.linear_multiply(0.6)
+                                } else {
+                                    tp.accent_pos.linear_multiply(0.55)
+                                },
+                            ))
+                            .rounding(Rounding::same(tp.rounding))
+                            .inner_margin(Margin::symmetric(8.0, 5.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(rt_bold(
+                                        format!("{} + {}", eff.mantra_name, eff.spark),
+                                        10.2,
+                                        if eff.ether_mult > 1.0 {
+                                            tp.accent_neg
+                                        } else {
+                                            tp.accent_pos
+                                        },
+                                    ));
+                                    if eff.ether_mult > 1.0 {
+                                        let est = (preview.final_cost as f64 * eff.ether_mult)
+                                            .round() as i32;
+                                        ui.label(rt_bold(
+                                            format!(
+                                                "•  ×{:.0} Ether thực tế (~{} E)",
+                                                eff.ether_mult, est
+                                            ),
+                                            10.0,
+                                            tp.accent_neg,
+                                        ));
+                                    }
+                                });
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&eff.effect_vi)
+                                            .size(10.0)
+                                            .color(tp.text_main),
+                                    )
+                                    .wrap(),
+                                );
+                                if eff.original_gif_url.is_some() || eff.modified_gif_url.is_some() {
+                                    let slot_w = ((ui.available_width() - 8.0) * 0.5).clamp(130.0, 276.0);
+                                    let slot_h = 104.0;
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
+                                        app.wiki_gif_cache.draw_slot(
+                                            ui,
+                                            ctx,
+                                            eff.original_gif_url.as_deref(),
+                                            "Gốc (Original)",
+                                            slot_w,
+                                            slot_h,
+                                            app.wiki_auto_load_gif,
+                                            &tp,
+                                        );
+                                        app.wiki_gif_cache.draw_slot(
+                                            ui,
+                                            ctx,
+                                            eff.modified_gif_url.as_deref(),
+                                            "Sau khi gắn (Modified)",
+                                            slot_w,
+                                            slot_h,
+                                            app.wiki_auto_load_gif,
+                                            &tp,
+                                        );
+                                    });
+                                }
+                            });
+                    }
+                });
+
+            ui.add_space(8.0);
             draw_mod_tier_grid(
                 ui,
                 "Tier 1 Modifiers (+10 E / viên  •  Neuroplasticity: +8)",
@@ -1109,7 +1288,8 @@ fn draw_mod_tier_grid(
         .show(ui, |ui| {
             for (i, md) in mods.iter().enumerate() {
                 let cur = temp_mods.get(md.name).copied().unwrap_or(0);
-                Frame::none()
+                let note = model::regular_mod_note(md.name).unwrap_or("");
+                let resp = Frame::none()
                     .fill(if cur > 0 { tp.bg_warn } else { tp.bg_input })
                     .stroke(Stroke::new(
                         1.0_f32,
@@ -1152,7 +1332,18 @@ fn draw_mod_tier_grid(
                                 }
                             });
                         });
-                    });
+                    })
+                    .response;
+                if !note.is_empty() {
+                    resp.on_hover_text(format!(
+                        "{} (Tier {} • +{} E / +{} Neuro)\n{}",
+                        md.name,
+                        md.tier,
+                        if md.tier == 2 { 20 } else { 10 },
+                        if md.tier == 2 { 16 } else { 8 },
+                        note
+                    ));
+                }
                 if i % 2 == 1 {
                     ui.end_row();
                 }

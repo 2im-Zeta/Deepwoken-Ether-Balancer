@@ -415,13 +415,22 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui) {
                                     ))
                                     .rounding(Rounding::same(tp.rounding))
                                     .truncate();
+                                    let mod_tip = if has_mods {
+                                        let delta = model::compute_mod_stat_delta(&it.mods, app.state.neuro);
+                                        let mut lines = parts.join("\n");
+                                        lines.push_str(&format!("\n→ {}", model::format_mod_delta_summary(&delta)));
+                                        if let Some(eff) = model::spark_effect_match(&m.name, &it.spark) {
+                                            lines.push_str(&format!("\nSpark: {}", eff.effect_vi));
+                                        } else if model::check_spark_compatibility(&m.name, &it.spark) == Some(false) {
+                                            lines.push_str("\n[Lưu ý] Spark không có trong danh sách tương thích Wiki.");
+                                        }
+                                        lines
+                                    } else {
+                                        "Bấm để thêm Modifiers & Spark".to_string()
+                                    };
                                     if ui
                                         .add_sized([mod_w, 26.0], mbtn)
-                                        .on_hover_text(if has_mods {
-                                            parts.join("\n")
-                                        } else {
-                                            "Bấm để thêm Modifiers & Spark".to_string()
-                                        })
+                                        .on_hover_text(mod_tip)
                                         .clicked()
                                     {
                                         modal_open_idx = Some(idx);

@@ -11,6 +11,7 @@ mod shrine;
 mod theme;
 mod ui;
 mod updater;
+mod wiki_gif;
 
 use ui::{modals, modals::ModModalState, AppTab, WikiSelection};
 
@@ -234,6 +235,9 @@ struct BalancerApp {
     wiki_sidebar_hovered: bool,
     wiki_search: String,
     wiki_recent: Vec<WikiSelection>,
+    wiki_gif_cache: wiki_gif::WikiGifCache,
+    wiki_preview_spark: Option<(String, String)>,
+    wiki_auto_load_gif: bool,
 
     feint_mantra_id: String,
     feint_followup_mode: u8, // 0 = same (A -> A), 1 = other (A -> B), 2 = full combo
@@ -326,6 +330,9 @@ impl BalancerApp {
             wiki_sidebar_hovered: false,
             wiki_search: String::new(),
             wiki_recent: Vec::new(),
+            wiki_gif_cache: wiki_gif::WikiGifCache::default(),
+            wiki_preview_spark: None,
+            wiki_auto_load_gif: false,
             feint_mantra_id: String::new(),
             feint_followup_mode: 0,
             feint_followup_id: String::new(),
@@ -1218,6 +1225,7 @@ impl eframe::App for BalancerApp {
         self.poll_shrine_ocr(ctx);
         self.poll_progress_read_stats(ctx);
         self.poll_screen_scan(ctx);
+        self.wiki_gif_cache.poll(ctx);
         self.handle_shortcuts(ctx);
 
         if self.progress_state.popout_on_top != self.last_always_on_top {

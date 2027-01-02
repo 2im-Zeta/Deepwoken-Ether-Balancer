@@ -10,6 +10,7 @@
   - **109 Outfits** (kháng vật lý/nguyên tố & **46 outfit có Ether Regen > 0**).
   - **974 Talents** (`data/talents.json`, đồng bộ từ Deepwoken Builder API với **952 mô tả chính thức**, **253 mục có `prereqs`**, **31 mục có `mutual_exclusives`**, đã lọc trùng lặp `VOI` / Vow of Iron, phục vụ đối chiếu Shrine of Order, planner `Next` & fuzzy matching; có thể ghi đè cạnh `.exe`).
   - **38 Talent phòng thủ** (đã lọc bỏ trùng lặp `VOI` / Vow of Iron).
+  - **76 hiệu ứng Modifier & Spark** (`data/spark_effects.json`, đồng bộ từ Fandom Wiki `Mantra_Modifiers`, kèm bảng tương thích 7 Spark, 11 Regular Modifiers và URL GIF `Original` / `Modified` tải on-demand — không nhúng GIF vào `.exe`).
 - **Kết nối mạng chỉ khi bạn chủ động dùng:**
   - `Auto-Update` → GitHub Releases (`api.github.com` / `github.com`).
   - `Link Builder` → `https://deepwoken.co/api/proxy/builds/<ID>`.
@@ -17,11 +18,11 @@
 - **Lưu trữ cục bộ an toàn** (không mất dữ liệu khi cập nhật phiên bản mới):
   - Presets: `%AppData%\DeepwokenEtherBalancer\presets\presets.json` *(tự tạo bản sao lưu `.corrupt.<ts>.bak` nếu file bị hỏng)*.
   - Theme & hình nền: `%AppData%\DeepwokenEtherBalancer\theme.json` *(tự giữ nguyên cấu hình ảnh/GIF/video khi migrate)*.
-  - Shrine OCR, tiến độ đánh dấu tay & `Progress`: `%AppData%\ZetaDeepwokenTool\shrine_config.json`, `shrine_progress.json` & `progress_state.json`.
+  - Shrine OCR, tiến độ đánh dấu tay, `Progress` & cache GIF Wiki: `%AppData%\ZetaDeepwokenTool\shrine_config.json`, `shrine_progress.json`, `progress_state.json` & `cache\gifs\`.
 
 ---
 
-## Giao diện & Bố cục (`v3.9.0`)
+## Giao diện & Bố cục (`v3.10.0`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
@@ -29,7 +30,7 @@
   - Dòng 2: `Max Ether | Max Tempo | Ngân sách Combo | Ether dự phòng`.
   - 5 tab toàn chiều rộng nối liền nội dung: **`Setup`** | **`Talents`** | **`Mantras`** | **`Simulator`** | **`Summary`**.
 - **Quick Wiki & `Progress` Right-Side Drawers (bên phải, bật/tắt loại trừ lẫn nhau)**:
-  - **`Wiki`**: hover xem trước tức thì (`125ms` debounce), click ghim `RECENT`, nút **`Ghim` / `Bỏ ghim`**.
+  - **`Wiki`**: hover xem trước tức thì (`125ms` debounce), click ghim `RECENT`, nút **`Ghim` / `Bỏ ghim`**, và mục **`XEM TRƯỚC SPARK / MOD`** (hiệu ứng riêng từng Mantra + 2 ô GIF **`Gốc` | `Sau khi gắn`** tải on-demand, cache ổ cứng tại `%AppData%\ZetaDeepwokenTool\cache\gifs\`).
   - **`Progress`** (giống `deepwoken.co`): 5 tab **`Plan | Next | Talents | Live | Me`** — lộ trình `P1..=P20`, **`Next`** (tối ưu thứ tự tăng stat theo chuỗi `prereqs` + tự gom talent mở miễn phí + 1-click **`Áp dụng bước này`**), `Shrine of Order` 1-click (`-25` cap cho stat thường/vũ khí, attunement không chặn), checkbox theo dõi **`Mantra` đã lấy**, `Live` hỗ trợ **`Quét màn hình (Scan)`** đa màn hình + **Win32 layered click-through `TAKE` overlay** (`PRE-SHRINE TAKE` / `TAKE` / `BUILD`, phím tắt toàn cục **`Ctrl+E`** — cần Roblox ở chế độ Windowed/Borderless) + `Ctrl+V`/kéo-thả + `Pop out` Always-On-Top, `Me` hỗ trợ `Paste from game`. *(Đã sửa lỗi vẽ `LayerId::background()` sau `SidePanel::right` ở `v3.7.0` khiến sidebar bị che đen.)*
 
 ---
@@ -43,7 +44,8 @@
 
 ### 2. `Mantras` — Danh sách & Modifiers
 - Lọc nhanh theo tên/mod/gem (`Ctrl+F`), loại (`Combat`, `Mobility`, `Support`, `Wisp`), trạng thái (`Tất cả`, `Trong Build`, `Combo`) và dải tag hệ có thể thu gọn.
-- Modifier Cap `18` tổng (`3`/loại, hoặc `4`/loại với `Neural Overload`), Sparks và 12 Deep Gems.
+- Modifier Cap `18` tổng (`3`/loại, hoặc `4`/loại với `Neural Overload`), Sparks (kèm paired sparks `Multiplying + Blast/Reversal/Spring`) và 12 Deep Gems.
+- Trong **`ModModal`** hiển thị trực tiếp khung **`THAY ĐỔI DỮ LIỆU THỰC TẾ`** (`Size / Speed / Range / AoE / Duration / Intensity / Ether`), cảnh báo tương thích Wiki (`Incompatible Ingredients`), cảnh báo `×3 Ether` (`Shadow Gun + Blast`), tooltip ghi chú từng Modifier, và GIF `Original` vs `Modified`.
 - Bấm tên Mantra để mở ngay thông số chi tiết trong **Wiki Sidebar**.
 
 ### 3. `Simulator` — Mô phỏng & Tối ưu
