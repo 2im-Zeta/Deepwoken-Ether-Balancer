@@ -981,7 +981,7 @@ fn draw_wiki_mantra_inspector(
         ui.label(rt_bold("ETHER COST", 9.5, tp.text_dim));
         wiki_stat_row(ui, "Base Ether", format!("{} E", it.base_ether), tp.text_main);
         let mod_raw = (cost.t1 * 10 + cost.t2 * 20) as f64;
-        let mod_eff = if app.state.neuro { mod_raw * 0.8 } else { mod_raw };
+        let mod_eff = if app.state.neuro { mod_raw * 0.9 } else { mod_raw };
         wiki_stat_row(
             ui,
             format!("Modifiers ({}/18)", cost.total_mods),
@@ -1219,8 +1219,8 @@ fn draw_wiki_overview_cheatsheet(app: &mut BalancerApp, ui: &mut egui::Ui) {
         );
         wiki_divider(ui, &tp);
         ui.label(rt_bold("MODIFIER TIER", 9.5, tp.text_dim));
-        wiki_stat_row(ui, "Tier 1 (Cloud, Drift, ...)", "+10 E (+8 Neuro)", tp.accent_warn);
-        wiki_stat_row(ui, "Tier 2 (Stratus, Rush, ...)", "+20 E (+16 Neuro)", tp.accent_neg);
+        wiki_stat_row(ui, "Tier 1 (Cloud, Drift, ...)", "+10 E (+9 Neuro)", tp.accent_warn);
+        wiki_stat_row(ui, "Tier 2 (Stratus, Rush, ...)", "+20 E (+18 Neuro)", tp.accent_neg);
         wiki_stat_row(ui, "Giới hạn", "18 tổng / 3 mỗi loại", tp.text_main);
         wiki_divider(ui, &tp);
         ui.label(rt_bold("DEEP GEMS CHÍNH", 9.5, tp.text_dim));

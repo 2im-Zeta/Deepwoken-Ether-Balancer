@@ -754,7 +754,7 @@ fn draw_ether_pool_card(app: &BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) 
         }
 
         let mut active_mods: Vec<(&str, &str)> = Vec::new();
-        if app.state.neuro { active_mods.push(("Neuroplasticity", "Giảm 20% Ether cộng thêm từ Modifier.")); }
+        if app.state.neuro { active_mods.push(("Neuroplasticity", "Giảm 10% Ether cộng thêm từ Modifier.")); }
         if app.state.im_blue { active_mods.push(("Bluestone Boots", "Blue Gem giảm 45% Ether.")); }
         if app.state.swimming { active_mods.push(("Đang bơi", "Warped Blue Gem giảm 50% Ether.")); }
         if app.state.overload { active_mods.push(("Neural Overload", "Cho phép 4 modifier cùng loại.")); }
@@ -1027,7 +1027,7 @@ fn draw_build_evaluation_card(
         warnings.push((false, format!("Có {}/{} chiêu nặng (>{} E) — cân nhắc đổi chiêu ít HP/E sang Blue Gem hoặc bấm Auto-Tune.", m.heavy_count, m.heavy_limit, m.th_heavy)));
     }
     if !app.state.neuro && m.costs.iter().any(|(_, _, c)| c.total_mods > 0) {
-        warnings.push((false, "Chưa bật Neuroplasticity — lấy talent này giúp giảm 20% Ether cộng thêm từ Modifier.".to_string()));
+        warnings.push((false, "Chưa bật Neuroplasticity — lấy talent này giúp giảm 10% Ether cộng thêm từ Modifier.".to_string()));
     }
     if warnings.is_empty() {
         warnings.push((false, "Chỉ số phòng thủ và kinh tế Ether đều ổn định — không phát hiện điểm yếu lớn!".to_string()));

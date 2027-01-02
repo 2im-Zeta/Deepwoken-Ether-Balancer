@@ -1156,7 +1156,7 @@ impl BuildState {
                 _ => {}
             }
         }
-        let m_neuro = if self.neuro { 0.8 } else { 1.0 };
+        let m_neuro = if self.neuro { 0.9 } else { 1.0 };
         let mod_cost = (t1 * 10 + t2 * 20) as f64 * m_neuro;
         let gem_mult = self.item_gem_mult(&it.gem);
         let raw_cost = it.base_ether.max(0) as f64 + mod_cost;
@@ -1842,17 +1842,26 @@ mod tests {
         // base 50 + (3*10 + 3*20) = 140 * 0.75 = 105
         assert_eq!(s.calc_cost(&it).final_cost, 105);
         s.neuro = true;
-        // 50 + 90*0.8 = 122 * 0.75 = 91.5 -> 92
-        assert_eq!(s.calc_cost(&it).final_cost, 92);
+        // 50 + 90*0.9 = 131 * 0.75 = 98.25 -> 98
+        assert_eq!(s.calc_cost(&it).final_cost, 98);
         s.im_blue = true;
-        // 122 * 0.55 = 67.1 -> 67
-        assert_eq!(s.calc_cost(&it).final_cost, 67);
+        // 131 * 0.55 = 72.05 -> 72
+        assert_eq!(s.calc_cost(&it).final_cost, 72);
 
         let arc = mantras.iter().find(|m| m.name == "Arc Suit").unwrap();
         let arc_it = ItemState::from_mantra(arc);
         s.im_blue = false;
-        // base 50 + (3*10 + 6*20)*0.8 = 170 * 0.75 = 127.5 -> 128
-        assert_eq!(s.calc_cost(&arc_it).final_cost, 128);
+        // base 50 + (3*10 + 6*20)*0.9 = 185 * 0.75 = 138.75 -> 139
+        assert_eq!(s.calc_cost(&arc_it).final_cost, 139);
+
+        // Flame Wisp: base 70 + 3 Aeon (T1) + 3 Eternal (T2), no Gem -> 160 without Neuro, 151 with Neuro (-10%)
+        let fw = mantras.iter().find(|m| m.name == "Flame Wisp").unwrap();
+        let mut fw_it = ItemState::from_mantra(fw);
+        fw_it.gem = "None".to_string();
+        s.neuro = false;
+        assert_eq!(s.calc_cost(&fw_it).final_cost, 160);
+        s.neuro = true;
+        assert_eq!(s.calc_cost(&fw_it).final_cost, 151);
     }
 
     #[test]
@@ -2305,7 +2314,7 @@ mod tests {
         let d_std = compute_mod_stat_delta(&mods, false);
         assert_eq!((d_std.size, d_std.speed, d_std.intensity, d_std.ether_add), (4, -2, 2, 40));
         let d_neuro = compute_mod_stat_delta(&mods, true);
-        assert_eq!(d_neuro.ether_add, 32);
+        assert_eq!(d_neuro.ether_add, 36);
         assert!(format_mod_delta_summary(&d_std).contains("Size +4"));
         assert!(format_mod_delta_summary(&d_std).contains("Speed -2"));
         assert!(format_mod_delta_summary(&d_std).contains("Ether +40"));

@@ -657,7 +657,7 @@ fn draw_smart_tips_card(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetri
             let save_total: f64 = m
                 .costs
                 .iter()
-                .map(|(_, _, c)| (c.t1 * 2 + c.t2 * 4) as f64 * c.gem_mult)
+                .map(|(_, _, c)| (c.t1 + c.t2 * 2) as f64 * c.gem_mult)
                 .sum();
             tips.push(SmartTip {
                 level: 1,

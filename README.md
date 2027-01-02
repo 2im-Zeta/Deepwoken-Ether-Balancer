@@ -22,7 +22,7 @@
 
 ---
 
-## Giao diện & Bố cục (`v3.10.1`)
+## Giao diện & Bố cục (`v3.10.2`)
 
 - **Theme mặc định `Deepwoken Parchment`**: nền canvas tối `#0E1311` có họa tiết lưới mờ tối giản, thẻ giấy da sáng kem trơn mịn **`#ECEAE1`** / header & input **`#F3F1EA`**, đường kẻ ngang **`#CCC9BC`**, viền kép cổ điển (`#1A1E1C` + `#8C897A`), thanh điều khiển tối `#171C1A`, mực **`#1F1D1A`** sắc nét (cửa sổ mặc định `1920 × 1080`, kéo nhỏ tối thiểu `1100 × 680`).
 - **Top Header 2 dòng & Tab Bar liền khối**:
@@ -39,7 +39,7 @@
 
 ### 1. `Setup` — Build & Chỉ số
 - Tính **Max Ether / Max Tempo động** theo `INT`, `CHA`, `WLP`, `Erudition`, `Equip Ether`, `Sanity → E`, `Outfit Regen`, `Devastating Power` *(hoặc bật `Tự nhập`)*.
-- Công tắc điều kiện dạng lưới: `Neuroplasticity` (`-20%` Ether mod), `Bluestone Boots` (`Blue: 25% → 45%`), `Đang bơi` (`Warped Blue: -50%`), `Neural Overload` (cap `4`/loại + cảnh báo & nút `Cắt về 3` khi tắt), `Devastating Power`, `Magical Resolve`, `Deficient` (`-20%` regen), `Keen Recovery`, `Bỏ qua Wisp`.
+- Công tắc điều kiện dạng lưới: `Neuroplasticity` (`-10%` Ether mod), `Bluestone Boots` (`Blue: 25% → 45%`), `Đang bơi` (`Warped Blue: -50%`), `Neural Overload` (cap `4`/loại + cảnh báo & nút `Cắt về 3` khi tắt), `Devastating Power`, `Magical Resolve`, `Deficient` (`-20%` regen), `Keen Recovery`, `Bỏ qua Wisp`.
 - Trình duyệt **Equipment (Wiki)** dạng master-detail 2 khung (ô slot kèm chấm rarity pip + bảng `INNATE | PIPS | TOTAL`).
 
 ### 2. `Mantras` — Danh sách & Modifiers

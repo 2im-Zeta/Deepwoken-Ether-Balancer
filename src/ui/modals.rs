@@ -99,7 +99,7 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                         ui.label(rt_bold("THAY ĐỔI DỮ LIỆU THỰC TẾ", 9.8, tp.text_main));
                         if app.state.neuro {
                             ui.label(
-                                RichText::new("• Neuroplasticity (-20% E mod)")
+                                RichText::new("• Neuroplasticity (-10% E mod)")
                                     .size(9.5)
                                     .color(tp.accent_pos),
                             );
@@ -266,7 +266,7 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     draw_mod_tier_grid(
                         ui,
-                        "Tier 1 Modifiers (+10 E / viên  •  Neuroplasticity: +8)",
+                        "Tier 1 Modifiers (+10 E / viên  •  Neuroplasticity: +9)",
                         1,
                         per_cap,
                         &mut modal.temp_mods,
@@ -274,7 +274,7 @@ pub(crate) fn draw_mod_modal(app: &mut BalancerApp, ctx: &egui::Context) {
                     ui.add_space(10.0);
                     draw_mod_tier_grid(
                         ui,
-                        "Tier 2 Modifiers (+20 E / viên  •  Neuroplasticity: +16)",
+                        "Tier 2 Modifiers (+20 E / viên  •  Neuroplasticity: +18)",
                         2,
                         per_cap,
                         &mut modal.temp_mods,
@@ -1351,7 +1351,7 @@ fn draw_mod_tier_grid(
                         md.name,
                         md.tier,
                         if md.tier == 2 { 20 } else { 10 },
-                        if md.tier == 2 { 16 } else { 8 },
+                        if md.tier == 2 { 18 } else { 9 },
                         note
                     ));
                 }

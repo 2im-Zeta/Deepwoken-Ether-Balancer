@@ -10,7 +10,7 @@
                                  "duration":  0,
                                  "intensity":  0,
                                  "ether":  10,
-                                 "neuroEther":  8,
+                                 "neuroEther":  9,
                                  "noteVi":  "TÄƒng kÃ­ch thÆ°á»›c chiÃªu/hitbox; projectile giáº£m táº§m bay. TÆ°Æ¡ng tÃ¡c Ä‘áº·c biá»‡t vá»›i Ice Lasers \u0026 Shadow Seekers."
                              },
                              {
@@ -23,7 +23,7 @@
                                  "duration":  0,
                                  "intensity":  0,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng kÃ­ch thÆ°á»›c chiÃªu/hitbox (+3 Size); projectile giáº£m táº§m bay. TÆ°Æ¡ng tÃ¡c Ä‘áº·c biá»‡t vá»›i Ice Lasers."
                              },
                              {
@@ -36,7 +36,7 @@
                                  "duration":  0,
                                  "intensity":  0,
                                  "ether":  10,
-                                 "neuroEther":  8,
+                                 "neuroEther":  9,
                                  "noteVi":  "TÄƒng táº§m projectile vÃ  táº§m khÃ³a má»¥c tiÃªu; chiÃªu khÃ´ng pháº£i projectile sáº½ giáº£m kÃ­ch thÆ°á»›c hitbox."
                              },
                              {
@@ -49,7 +49,7 @@
                                  "duration":  0,
                                  "intensity":  0,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng máº¡nh táº§m projectile/auto-aim (+3 Range). Wiki khÃ´ng ghi nháº­n trá»« Size."
                              },
                              {
@@ -62,7 +62,7 @@
                                  "duration":  2,
                                  "intensity":  0,
                                  "ether":  10,
-                                 "neuroEther":  8,
+                                 "neuroEther":  9,
                                  "noteVi":  "TÄƒng thá»i lÆ°á»£ng hiá»‡u á»©ng nguyÃªn tá»‘/bá»‹ Ä‘á»™ng; cá»™ng +1 key cho Ritual Cast (khÃ´ng Ã¡p dá»¥ng Adrenaline Surge)."
                              },
                              {
@@ -75,7 +75,7 @@
                                  "duration":  3,
                                  "intensity":  0,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng máº¡nh thá»i lÆ°á»£ng hiá»‡u á»©ng (+3 Duration); cá»™ng +2 key cho Ritual Cast."
                              },
                              {
@@ -88,7 +88,7 @@
                                  "duration":  -1,
                                  "intensity":  0,
                                  "ether":  10,
-                                 "neuroEther":  8,
+                                 "neuroEther":  9,
                                  "noteVi":  "TÄƒng tá»‘c Ä‘á»™ bay projectile (giÃºp bay xa hÆ¡n) vÃ  tÄƒng tá»‘c cÃ¡c chiÃªu láº·p (vd. Lightning Assault)."
                              },
                              {
@@ -101,7 +101,7 @@
                                  "duration":  0,
                                  "intensity":  0,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng máº¡nh tá»‘c Ä‘á»™ projectile (+3 Speed). Wiki khÃ´ng ghi nháº­n trá»« Duration."
                              },
                              {
@@ -114,7 +114,7 @@
                                  "duration":  -1,
                                  "intensity":  0,
                                  "ether":  10,
-                                 "neuroEther":  8,
+                                 "neuroEther":  9,
                                  "noteVi":  "TÄƒng vÃ¹ng áº£nh hÆ°á»Ÿng (+2 AoE). CÃ³ hiá»‡u á»©ng Ä‘áº·c biá»‡t trÃªn Glacial Arc (táº¡o gai bÄƒng quanh Ä‘iá»ƒm ná»•)."
                              },
                              {
@@ -127,7 +127,7 @@
                                  "duration":  -1,
                                  "intensity":  0,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng máº¡nh vÃ¹ng áº£nh hÆ°á»Ÿng (+3 AoE); hiá»‡u quáº£ cao vá»›i cÃ¡c chiÃªu nhÆ° Ice Beam."
                              },
                              {
@@ -140,7 +140,7 @@
                                  "duration":  0,
                                  "intensity":  2,
                                  "ether":  20,
-                                 "neuroEther":  16,
+                                 "neuroEther":  18,
                                  "noteVi":  "TÄƒng kháº£ nÄƒng tÆ°Æ¡ng tÃ¡c/phÃ¡ Ä‘á»‹a hÃ¬nh cá»§a nguyÃªn tá»‘ (+2 Intensity, vd. chÃ¡y cá» rá»™ng hÆ¡n / tan bÄƒng lá»›n hÆ¡n)."
                              }
                          ],

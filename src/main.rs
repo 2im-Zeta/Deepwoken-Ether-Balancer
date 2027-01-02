@@ -1593,7 +1593,7 @@ fn run_cli_test() -> i32 {
     let c2 = s.calc_cost(&it).final_cost;
     s.im_blue = true;
     let c3 = s.calc_cost(&it).final_cost;
-    if (c1, c2, c3) != (105, 92, 67) {
+    if (c1, c2, c3) != (105, 98, 72) {
         log_line(&format!("FAIL:math {} {} {}", c1, c2, c3));
         return 1;
     }

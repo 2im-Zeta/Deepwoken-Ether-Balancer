@@ -129,7 +129,7 @@ pub fn draw(app: &mut BalancerApp, ui: &mut egui::Ui, m: &BuildMetrics) {
                         let prev_overload = app.state.overload;
 
                         let items: Vec<(u8, &str, &str)> = vec![
-                            (0, "Neuroplasticity", "Giảm 20% Ether cộng thêm từ Modifier."),
+                            (0, "Neuroplasticity", "Giảm 10% Ether cộng thêm từ Modifier."),
                             (1, "Bluestone Boots (I'm Blue)", "Blue Gem giảm từ 25% lên 45% Ether."),
                             (2, "Đang bơi (Warped Blue)", "Warped Blue Gem giảm 50% tổng Ether."),
                             (3, "Neural Overload (Cap 4)", "Cho phép gắn 4 viên cùng loại thay vì 3."),
